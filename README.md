@@ -4,6 +4,8 @@
 
 *Parametric nature-ambience generator (waves, wind, rain, insects, campfire, stream): a zero-dependency Web Audio synthesizer, plus an in-progress pipeline that generates loopable stereo beds with Stable Audio 3 on CPU.*
 
+**ブラウザ版をすぐに試す: <https://taikiishii.github.io/nature_sound/>**（GitHub Pages）
+
 このリポジトリには2つの実装があります。
 
 | | ブラウザ版（信号処理） | AI版（開発中） |
@@ -16,7 +18,9 @@
 
 ## ブラウザ版
 
-[`index.html`](index.html) をブラウザ（Edge・Chrome などで確認）で開き、「再生」を押すだけです。インストールもサーバーもネット接続も要りません（ネットにつながらない場合はフォントだけが標準フォントに替わります）。
+GitHub Pages で公開しています: <https://taikiishii.github.io/nature_sound/>
+
+ページを開いて「再生」を押すだけです（Edge・Chrome などで確認）。手元で使う場合は、[`index.html`](index.html) をダウンロードしてブラウザで開けば同じように動きます。インストールもサーバーも要らず、ネット接続がなくても動きます（その場合はフォントだけが標準フォントに替わります）。
 
 - 6種類の音それぞれに、オン・オフ、音量、2〜3個のパラメータがあります
 - プリセット: 海辺の夜／雨の山小屋／秋の夜長／キャンプ／森のせせらぎ／嵐／ランダム
