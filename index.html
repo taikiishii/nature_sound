@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自然環境音ジェネレーター</title>
+<meta name="claude:search" content="波・風・雨・虫の声・焚き火・せせらぎの環境音をブラウザ内の信号処理でリアルタイムに合成するアプリ。各音のオン・オフと音量、雨量や風速、波の周期などのパラメータをスライダーで調整し、プリセットで情景を切り替えられる。夜の海辺と森を描いた絵が設定に合わせて変化する。アンビエント・ホワイトノイズ・睡眠用の環境音ミキサーの一種。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a1c21;--pn:#102a31;--ln:#21454e;--ink:#e8f1ee;--mu:#9bb5b0;--ac:#ff6b3d;--ac2:#ffc15e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Maru Gothic","Hiragino Maru Gothic ProN","Yu Gothic UI",sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(3vw,16px);padding-right:max(3vw,16px)}
+header.wrap{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 24px;padding-top:24px;padding-bottom:16px}
+.hd{flex:1 1 340px}
+h1{font-size:clamp(30px,4.6vw,48px);line-height:1.05;margin:0;font-weight:700}
+header p{margin:10px 0 0;color:var(--mu);max-width:60ch}
+.pl{display:flex;align-items:center;gap:14px}
+#play{display:inline-flex;align-items:center;gap:10px;min-height:56px;padding:0 28px 0 22px;border:0;border-radius:999px;background:var(--ac);color:#1d0b03;font-family:inherit;font-weight:700;font-size:19px;cursor:pointer}
+#play svg{width:20px;height:20px}
+#stat{color:var(--mu);font-size:15px;font-variant-numeric:tabular-nums}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--ac2);outline-offset:2px}
+.scene{display:block;width:100%;height:clamp(220px,42vw,460px);border-radius:20px;background:#071820;user-select:none}
+.bar{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;padding-top:16px;padding-bottom:6px}
+.chips{display:flex;gap:8px;overflow-x:auto;flex:1 1 100%;padding:4px 2px}
+.chips button{flex:none;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--ln);background:transparent;color:var(--ink);font-family:inherit;font-size:15px;cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.mst{display:flex;gap:10px 20px;flex-wrap:wrap;align-items:center;flex:1 1 360px}
+.mst .row{flex:1 1 240px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px;padding-top:12px;padding-bottom:36px}
+.card{background:var(--pn);border-radius:18px;padding:16px 18px 14px;transition:opacity .2s}
+.card.off{opacity:.55}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:4px}
+h2{font-size:22px;margin:0;line-height:1.2}
+.row{display:grid;grid-template-columns:7.2em minmax(0,1fr) 3.8em;align-items:center;gap:10px;min-height:44px}
+.row label{font-size:15px;color:var(--mu)}
+.row select{grid-column:span 2}
+output{font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:32px;accent-color:var(--ac);margin:0;cursor:pointer}
+select{font-family:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--ln);border-radius:10px;min-height:40px;padding:0 10px}
+.how{font-size:13px;color:var(--mu);margin:8px 0 0;line-height:1.55}
+.sw{position:relative;display:inline-block;width:56px;height:32px;flex:none}
+.sw input{position:absolute;inset:-6px;opacity:0;margin:0;cursor:pointer;width:calc(100% + 12px);height:calc(100% + 12px)}
+.sw span{position:absolute;inset:0;border-radius:99px;background:var(--ln);pointer-events:none;transition:background .2s}
+.sw span::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:var(--ink);transition:transform .2s}
+.sw input:checked+span{background:var(--ac)}
+.sw input:checked+span::after{transform:translateX(24px)}
+.sw input:focus-visible+span{outline:3px solid var(--ac2);outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+footer{color:var(--mu);font-size:14px;padding-bottom:36px}
+footer p{margin:0 0 6px;max-width:75ch}
+/* scene */
+.scene text{font:500 18px "Zen Maru Gothic",sans-serif;fill:#d9ebe7;paint-order:stroke;stroke:#071820;stroke-width:4px}
+.scene [data-id]{cursor:pointer}
+.scene .off{opacity:.28}
+#g-rain{opacity:var(--rain,0);pointer-events:none}
+#fall{animation:fall .55s linear infinite}
+@keyframes fall{to{transform:translate(-40px,440px)}}
+#g-wind{opacity:var(--wind,0);pointer-events:none}
+.streak{stroke-dasharray:140 700;animation:blow 3.2s linear infinite}
+@keyframes blow{from{stroke-dashoffset:840}to{stroke-dashoffset:0}}
+.tree{transform-box:fill-box;transform-origin:50% 100%;animation:sway 2.6s ease-in-out infinite alternate}
+@keyframes sway{from{transform:rotate(calc(var(--wind,0) * -2.5deg))}to{transform:rotate(calc(var(--wind,0) * 2.5deg))}}
+.foam{animation:wash calc(var(--period,9) * 1s) ease-in-out infinite}
+@keyframes wash{0%,100%{transform:translateY(-6px);opacity:.2}45%{transform:translateY(8px);opacity:.9}}
+.hl{stroke-dasharray:8 22;animation:flow calc(3s / (var(--flow,.5) + .25)) linear infinite}
+@keyframes flow{to{stroke-dashoffset:-60}}
+.flame{transform-box:fill-box;transform-origin:50% 100%;animation:flick .2s ease-in-out infinite alternate}
+@keyframes flick{to{transform:scale(1.07,.9) skewX(3deg)}}
+.spark{animation:rise 1.6s linear infinite}
+@keyframes rise{0%{transform:translate(0,0);opacity:1}100%{transform:translate(10px,-80px);opacity:0}}
+.chirp{animation:chirp 1.1s ease-out infinite}
+@keyframes chirp{0%{opacity:0}20%{opacity:.95}100%{opacity:0}}
+.scene:not(.on) *{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.scene *{animation:none!important}.card,.sw span,.sw span::after{transition:none}}
+@media (max-width:520px){.row{grid-template-columns:6.2em minmax(0,1fr) 3.4em;gap:8px}}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <div class="hd">
+    <h1>自然環境音ジェネレーター</h1>
+    <p>波・風・雨・虫の声・焚き火・せせらぎを、ブラウザ内の信号処理でリアルタイムに合成します。録音素材は使っていません。ヘッドホン推奨。</p>
+  </div>
+  <div class="pl">
+    <span id="stat" aria-live="polite">停止中</span>
+    <button id="play" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path id="pico" d="M5 3l12 7-12 7z" fill="currentColor"/></svg><span id="plbl">再生</span></button>
+  </div>
+</header>
+
+<div class="wrap">
+  <svg id="scene" class="scene" viewBox="0 0 1200 440" preserveAspectRatio="xMidYMid slice" role="img" aria-label="夜の海辺と森の情景。各要素をクリックすると、その音のオン・オフを切り替えられる">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#06151c"/><stop offset="1" stop-color="#1b4a57"/></linearGradient>
+      <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f5a68"/><stop offset="1" stop-color="#0a2a33"/></linearGradient>
+      <linearGradient id="sand" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d4f4a"/><stop offset="1" stop-color="#26332f"/></linearGradient>
+      <radialGradient id="glow"><stop offset="0" stop-color="#ff8a4c" stop-opacity=".55"/><stop offset="1" stop-color="#ff8a4c" stop-opacity="0"/></radialGradient>
+      <radialGradient id="halo"><stop offset="0" stop-color="#f6efd8" stop-opacity=".22"/><stop offset="1" stop-color="#f6efd8" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect width="1200" height="440" fill="url(#sky)"/>
+    <g id="stars" fill="#dfe9e6"></g>
+    <circle cx="900" cy="86" r="100" fill="url(#halo)"/>
+    <circle cx="900" cy="86" r="30" fill="#f3ead2"/>
+    <circle cx="890" cy="78" r="6" fill="#e2d7bb"/><circle cx="910" cy="98" r="4" fill="#e2d7bb"/>
+    <path d="M0 250 C110 180 220 160 330 205 C420 240 490 175 580 205 C640 222 690 228 760 236 L0 262Z" fill="#123848"/>
+    <g id="g-wave" data-id="wave">
+      <rect x="560" y="234" width="640" height="210" fill="url(#sea)"/>
+      <g id="refl" fill="#f3ead2" opacity=".35"></g>
+      <path class="foam" d="M760 300 C860 292 980 290 1200 296" stroke="#cfe7e4" stroke-width="2" fill="none" opacity=".5" style="animation-delay:-3s"/>
+      <path class="foam" d="M680 345 C800 322 960 318 1200 326" stroke="#cfe7e4" stroke-width="2.5" fill="none" style="animation-delay:-1.5s"/>
+      <path d="M600 440 C720 392 900 368 1200 378 L1200 440Z" fill="url(#sand)"/>
+      <path class="foam" d="M630 428 C750 384 920 362 1200 370" stroke="#e4f3f0" stroke-width="3.5" fill="none"/>
+      <text x="1030" y="282">波</text>
+    </g>
+    <g id="trees" fill="#0b2622"></g>
+    <path id="hill" fill="#103229"/>
+    <g id="g-brook" data-id="brook">
+      <path d="M70 318 C200 322 150 352 270 362 C370 370 430 394 610 440" stroke="#2c7685" stroke-width="10" fill="none" stroke-linecap="round"/>
+      <path class="hl" d="M70 318 C200 322 150 352 270 362 C370 370 430 394 610 440" stroke="#9fd6dc" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      <text x="300" y="414">せせらぎ</text>
+    </g>
+    <g id="g-fire" data-id="fire">
+      <circle id="glow" cx="440" cy="340" r="130" fill="url(#glow)"/>
+      <g transform="translate(440 352)">
+        <ellipse cx="0" cy="6" rx="46" ry="7" fill="#0a1f19"/>
+        <rect x="-34" y="-6" width="68" height="11" rx="5.5" fill="#5e3722" transform="rotate(14)"/>
+        <rect x="-34" y="-6" width="68" height="11" rx="5.5" fill="#4a2a1b" transform="rotate(-14)"/>
+        <g id="fscale">
+          <g class="flame">
+            <path d="M0 -66 C14 -44 26 -26 21 -9 C16 4 -16 4 -21 -9 C-26 -24 -9 -38 0 -66Z" fill="#ff6b3d"/>
+            <path d="M3 -42 C11 -28 15 -17 11 -7 C7 1 -8 1 -11 -7 C-13 -17 -4 -27 3 -42Z" fill="#ffc15e"/>
+          </g>
+          <circle class="spark" cx="-6" cy="-60" r="2" fill="#ffc15e"/>
+          <circle class="spark" cx="8" cy="-50" r="1.6" fill="#ff9a5c" style="animation-delay:-.6s"/>
+          <circle class="spark" cx="2" cy="-70" r="1.4" fill="#ffc15e" style="animation-delay:-1.1s"/>
+        </g>
+      </g>
+      <text x="440" y="262" text-anchor="middle">焚き火</text>
+    </g>
+    <g id="g-bug" data-id="bug">
+      <g id="grass" stroke="#0a221d" stroke-width="3" fill="none" stroke-linecap="round"></g>
+      <g id="chirps" stroke="#c9ecd3" stroke-width="1.6" fill="none" stroke-linecap="round"></g>
+      <text x="160" y="372">虫の声</text>
+    </g>
+    <g id="g-wind" data-id="wind">
+      <g id="streaks" stroke="#d6e8e4" stroke-width="2" fill="none" stroke-linecap="round" opacity=".45"></g>
+    </g>
+    <text x="700" y="150" data-id="wind" id="t-wind">風</text>
+    <g id="g-rain"><g id="fall" stroke="#a9cbd0" stroke-width="1.3" opacity=".55"></g></g>
+    <text x="560" y="96" data-id="rain" id="t-rain">雨</text>
+  </svg>
+</div>
+
+<div class="wrap bar">
+  <div class="chips" id="chips" role="group" aria-label="プリセット"></div>
+  <div class="mst">
+    <div class="row"><label for="master">全体の音量</label><input type="range" id="master" min="0" max="1" step="0.01"><output id="master-o"></output></div>
+    <div class="row" style="grid-template-columns:auto minmax(0,1fr)"><label for="timer">おやすみタイマー</label><select id="timer" style="grid-column:auto"><option value="0">なし</option><option value="15">15分</option><option value="30">30分</option><option value="60">60分</option><option value="90">90分</option></select></div>
+  </div>
+</div>
+
+<main class="wrap grid" id="grid"></main>
+
+<footer class="wrap">
+  <p>すべての音は Web Audio API のノイズ・フィルター・オシレーターと、ランダムな発音タイミング（ポアソン過程）の組み合わせで作っています。設定はこのブラウザに保存されます。</p>
+  <p>次の段階では、本物らしさが足りない音（波・焚き火など）を、AI（Stable Audio Open など）で作った素材レイヤーに置き換えたり混ぜたりする想定です。</p>
+</footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const R=Math.random,rr=(a,b)=>a+R()*(b-a),pick=a=>a[Math.floor(R()*a.length)];
+
+/* ---------- 定義 ---------- */
+const LAYERS=[
+ {id:'wave',name:'波',on:true,vol:.75,how:'ピンクノイズを低域通過フィルターに通し、周期ごとに「寄せる→砕ける→引く」の音量と明るさを動かす。砕けた後に高域の泡の音を重ねる。',params:[
+  {id:'size',name:'波の大きさ',min:0,max:1,step:.01,v:.55},
+  {id:'period',name:'周期',min:5,max:16,step:.1,v:9,unit:'秒'},
+  {id:'dist',name:'距離',min:0,max:1,step:.01,v:.35}]},
+ {id:'wind',name:'風',on:true,vol:.35,how:'ピンクノイズの帯域通過フィルターの中心周波数と音量を、ゆっくりした揺らぎと突風で動かす。強い風では細い帯域の「ヒュー」を加える。',params:[
+  {id:'speed',name:'風速',min:0,max:1,step:.01,v:.3},
+  {id:'gust',name:'突風',min:0,max:1,step:.01,v:.25},
+  {id:'tone',name:'音の高さ',min:0,max:1,step:.01,v:.45}]},
+ {id:'rain',name:'雨',on:false,vol:.7,how:'雨粒の短い衝撃音をランダムなタイミングで鳴らし、ホワイトノイズの「サー」を下に敷く。当たる場所ごとに粒の響きを変える。',params:[
+  {id:'amount',name:'雨量',min:0,max:1,step:.01,v:.6},
+  {id:'drop',name:'雨粒の大きさ',min:0,max:1,step:.01,v:.45},
+  {id:'surface',name:'当たる場所',opts:['地面','葉っぱ','トタン屋根'],v:'葉っぱ'}]},
+ {id:'bug',name:'虫の声',on:true,vol:.5,how:'4kHz前後のサイン波を振幅変調してパルス列にし、種類ごとのリズムで鳴かせる。コオロギは気温が高いほど速く鳴く。',params:[
+  {id:'kind',name:'種類',opts:['スズムシ','コオロギ','混合'],v:'混合'},
+  {id:'count',name:'数',min:1,max:16,step:1,v:6,unit:'匹'},
+  {id:'tempo',name:'テンポ（気温）',min:.6,max:1.5,step:.01,v:1,unit:'x'}]},
+ {id:'fire',name:'焚き火',on:false,vol:.7,how:'ブラウンノイズの低い燃焼音を揺らし、ノイズの極短バーストで「パチッ」、低い衝撃と連鎖で「バチッ」とはぜる音を作る。',params:[
+  {id:'power',name:'火の勢い',min:0,max:1,step:.01,v:.55},
+  {id:'crackle',name:'パチパチ',min:0,max:1,step:.01,v:.5},
+  {id:'pop',name:'はぜる音',min:0,max:1,step:.01,v:.3}]},
+ {id:'brook',name:'せせらぎ',on:false,vol:.6,how:'水中の泡が鳴らす、音程が上がりながら減衰するサイン波（ミンナルト共鳴）を毎秒数百個重ねる。泡の大きさで音程が変わる。',params:[
+  {id:'flow',name:'流量',min:0,max:1,step:.01,v:.45},
+  {id:'size',name:'泡の大きさ',min:0,max:1,step:.01,v:.5},
+  {id:'near',name:'近さ',min:0,max:1,step:.01,v:.5}]}
+];
+const PRESETS={
+ '海辺の夜':{wave:{on:true,vol:.75,size:.55,period:9,dist:.35},wind:{on:true,vol:.35,speed:.3,gust:.25,tone:.45},bug:{on:true,vol:.5,kind:'混合',count:6,tempo:1}},
+ '雨の山小屋':{rain:{on:true,vol:.75,amount:.65,drop:.5,surface:'トタン屋根'},fire:{on:true,vol:.6,power:.5,crackle:.45,pop:.3},wind:{on:true,vol:.3,speed:.35,gust:.35,tone:.3}},
+ '秋の夜長':{bug:{on:true,vol:.7,kind:'混合',count:12,tempo:.9},brook:{on:true,vol:.4,flow:.3,size:.45,near:.3},wind:{on:true,vol:.2,speed:.2,gust:.1,tone:.5}},
+ 'キャンプ':{fire:{on:true,vol:.8,power:.65,crackle:.6,pop:.45},brook:{on:true,vol:.5,flow:.5,size:.5,near:.55},bug:{on:true,vol:.35,kind:'コオロギ',count:5,tempo:1.15}},
+ '森のせせらぎ':{brook:{on:true,vol:.8,flow:.6,size:.4,near:.75},wind:{on:true,vol:.3,speed:.25,gust:.3,tone:.65},bug:{on:true,vol:.25,kind:'コオロギ',count:3,tempo:.9}},
+ '嵐':{wave:{on:true,vol:.9,size:1,period:7,dist:.2},wind:{on:true,vol:.85,speed:.9,gust:.8,tone:.55},rain:{on:true,vol:.8,amount:.95,drop:.75,surface:'地面'}}
+};
+const KEY='nature-sound-v1';
+
+/* ---------- 状態 ---------- */
+const def=()=>{const L={};LAYERS.forEach(l=>{const o={on:l.on,vol:l.vol};l.params.forEach(p=>o[p.id]=p.v);L[l.id]=o});return{master:.8,timer:0,preset:'海辺の夜',L}};
+const merge=d=>{const s=def();if(!d||typeof d!=='object')return s;if(typeof d.master==='number')s.master=d.master;if(typeof d.timer==='number')s.timer=d.timer;if(typeof d.preset==='string')s.preset=d.preset;
+ LAYERS.forEach(l=>{const x=d.L&&d.L[l.id];if(!x)return;const o=s.L[l.id];if(typeof x.on==='boolean')o.on=x.on;if(typeof x.vol==='number')o.vol=x.vol;
+  l.params.forEach(p=>{const v=x[p.id];if(p.opts?p.opts.includes(v):typeof v==='number')o[p.id]=v})});return s};
+let S=def();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
+
+/* ---------- 音声エンジン ---------- */
+let ctx,master,rev,N={},E={},iv=null,playing=false,endAt=0;
+const G=v=>{const g=ctx.createGain();g.gain.value=v;return g};
+const F=(type,f,q=.7)=>{const x=ctx.createBiquadFilter();x.type=type;x.frequency.value=f;x.Q.value=q;return x};
+const chain=(...n)=>{for(let i=0;i<n.length-1;i++)n[i].connect(n[i+1]);return n[n.length-1]};
+
+function noiseBuf(kind,sec){
+ const sr=ctx.sampleRate,n=Math.floor(sr*sec),f=2048,b=ctx.createBuffer(1,n,sr),d=b.getChannelData(0);
+ let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0,l=0;
+ for(let i=0;i<n;i++){const w=R()*2-1;
+  if(kind==='white')d[i]=w*.5;
+  else if(kind==='pink'){b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;b2=.969*b2+w*.153852;b3=.8665*b3+w*.3104856;b4=.55*b4+w*.5329522;b5=-.7616*b5-w*.016898;d[i]=(b0+b1+b2+b3+b4+b5+b6+w*.5362)*.11;b6=w*.115926}
+  else{l=(l+.02*w)/1.02;d[i]=l*3.5}}
+ for(let i=0;i<f;i++){const a=i/f;d[i]=d[i]*a+d[n-f+i]*(1-a)} // ループ継ぎ目のクロスフェード
+ return{b,end:(n-f)/sr}}
+function src(kind,t=0){const s=ctx.createBufferSource(),z=N[kind];s.buffer=z.b;s.loop=true;s.loopEnd=z.end;s.start(t,R()*z.end*.95);return s}
+function st(kind,t=0){const m=ctx.createChannelMerger(2),a=src(kind,t),b=src(kind,t);a.connect(m,0,0);b.connect(m,0,1);m.halt=x=>{a.stop(x);b.stop(x)};return m}
+function mk(sec,fn){const sr=ctx.sampleRate,n=Math.ceil(sr*sec),b=ctx.createBuffer(1,n,sr),d=b.getChannelData(0);let pk=0;
+ for(let i=0;i<n;i++){d[i]=fn(i/sr);pk=Math.max(pk,Math.abs(d[i]))}if(pk>0)for(let i=0;i<n;i++)d[i]/=pk;
+ const fo=Math.min(64,n>>2);for(let i=0;i<fo;i++)d[n-1-i]*=i/fo;return b}
+function shot(b,t,gain,dest,rate=1,pan=rr(-.85,.85)){const s=ctx.createBufferSource();s.buffer=b;s.playbackRate.value=rate;const p=ctx.createStereoPanner();p.pan.value=pan;chain(s,G(gain),p,dest);s.start(t)}
+function poi(o,rate,t0,t1,fn){if(rate<=0){o.h=t1;return}const s=Math.max(t0,o.h||0);
+ if(o.r!==rate||!(o.nt>=s)){o.nt=s-Math.log(1-R())/rate;o.r=rate}
+ while(o.nt<t1){fn(o.nt);o.nt-=Math.log(1-R())/rate}o.h=t1}
+function layer(K){const o={K};o.out=G(0);o.bus=G(1);o.bus.connect(o.out);o.out.connect(master);o.send=G(.15);o.out.connect(o.send);o.send.connect(rev);return o}
+function ir(sec){const sr=ctx.sampleRate,n=sr*sec|0,b=ctx.createBuffer(2,n,sr);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(R()*2-1)*Math.pow(1-i/n,3)*.5}return b}
+
+const MAKE={
+ wave(){const o=layer(1.1);o.air=F('lowpass',9000,.5);o.air.connect(o.bus);
+  const rg=G(0);chain(st('brown'),F('lowpass',160),rg,o.bus);
+  o.set=p=>{const t=ctx.currentTime;rg.gain.setTargetAtTime(.3+.8*p.size,t,.5);o.air.frequency.setTargetAtTime(9000*Math.pow(.15,p.dist),t,.4);o.send.gain.setTargetAtTime(.08+.45*p.dist,t,.4)};
+  o.tick=(t0,t1,p)=>{if(!(o.nx>=t0))o.nx=t0+rr(.1,1);while(o.nx<t1){wave(o.nx,p);o.nx+=p.period*rr(.7,1.25)}};
+  function wave(t,p){const T=p.period*rr(1,1.5),A=Math.min(1.2,(.25+.85*p.size)*rr(.55,1.1)),up=T*rr(.3,.45),c=t+up,rest=T-up,end=c+rest*1.8;
+   const n=st('pink',t),f=F('lowpass',250,.4),g=G(0);chain(n,f,g,o.air);
+   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.25*A,t+up*.75);g.gain.linearRampToValueAtTime(A,c);g.gain.setTargetAtTime(0,c+.15,rest/4);
+   f.frequency.setValueAtTime(250,t);f.frequency.exponentialRampToValueAtTime(500+900*A,c-.1);f.frequency.exponentialRampToValueAtTime(1200+3800*A,c+.25);f.frequency.setTargetAtTime(300,c+.4,rest/3);
+   const w=st('white',c),h=F('bandpass',rr(2500,5000),.5),wg=G(0);chain(w,h,wg,o.air);
+   wg.gain.setValueAtTime(0,c);wg.gain.linearRampToValueAtTime(.35*A,c+.5);wg.gain.setTargetAtTime(0,c+.8,rest/3.5);
+   n.halt(end);w.halt(end)}
+  return o},
+
+ wind(){const o=layer(.9);
+  const bp=F('bandpass',400,.9),g=G(0);chain(st('pink'),bp,g,o.bus);
+  const lg=G(0);chain(st('brown'),F('lowpass',140),lg,o.bus);
+  const ws=[0,1].map(i=>{const f=F('bandpass',800,14),g2=G(0),pn=ctx.createStereoPanner();pn.pan.value=i?.5:-.5;chain(src('white'),f,g2,pn,o.bus);return{f,g:g2,ph:R()*9}});
+  const ph=[R()*9,R()*9,R()*9];let gu=0,gt=0;
+  o.tick=(t0,t1,p)=>{const t=t0,s=.5+.25*Math.sin(t*.11+ph[0])+.15*Math.sin(t*.29+ph[1])+.1*Math.sin(t*.67+ph[2]);
+   if(R()<p.gust*.015)gt=rr(.4,1);gu+=(gt-gu)*.06;gt*=.97;
+   const v=Math.max(0,p.speed*(.45+.55*s)+gu*p.gust*.7),k=Math.pow(2,(p.tone-.5)*2),fc=(180+700*v)*k;
+   bp.frequency.setTargetAtTime(fc,t,.3);g.gain.setTargetAtTime(.2+1.2*v,t,.3);lg.gain.setTargetAtTime(.9*v,t,.4);
+   ws.forEach((w,i)=>{const m=.5+.5*Math.sin(t*(.3+i*.17)+w.ph);w.f.frequency.setTargetAtTime(fc*(2.4+i*.6)*(1+.15*m),t,.4);w.g.gain.setTargetAtTime(Math.max(0,v-.45)*.6*m,t,.4)})};
+  return o},
+
+ rain(){const o=layer(.9);
+  const sl=F('lowpass',7000,.5),sg=G(0);chain(st('white'),F('highpass',500,.5),sl,sg,o.bus);
+  const pg=G(0);chain(st('pink'),F('lowpass',1400,.5),pg,o.bus);
+  const D={'地面':[],'葉っぱ':[],'トタン屋根':[]};
+  for(let i=0;i<12;i++){
+   let a=0;const tau=rr(.002,.006);D['地面'].push(mk(.04,t=>{a+=((R()*2-1)-a)*.25;return a*Math.exp(-t/tau)}));
+   let pr=0;const fq=rr(1800,4200),tl=rr(.004,.012);D['葉っぱ'].push(mk(.06,t=>{const w=R()*2-1,h=w-pr;pr=w;return h*Math.exp(-t/.0015)*.6+Math.sin(2*Math.PI*fq*t)*Math.exp(-t/tl)*.5}));
+   const f0=rr(700,2600),ps=[1,2.32,3.86,5.4].map(x=>x*f0*rr(.98,1.02)),dk=rr(.05,.14);
+   D['トタン屋根'].push(mk(.5,t=>{let s=(R()*2-1)*Math.exp(-t/.002)*.8;ps.forEach((q,j)=>{s+=Math.sin(2*Math.PI*q*t)*Math.exp(-t/(dk/(1+j*.6)))/(1+j)});return s}))}
+  o.set=p=>{const t=ctx.currentTime,a=p.amount;sg.gain.setTargetAtTime(1.1*Math.pow(a,1.3),t,.4);pg.gain.setTargetAtTime(.8*a*(.3+p.drop),t,.4);sl.frequency.setTargetAtTime(9000-4500*p.drop,t,.4)};
+  o.tick=(t0,t1,p)=>{const bank=D[p.surface]||D['地面'],sf=p.surface==='トタン屋根'?.55:1;
+   poi(o,3+160*Math.pow(p.amount,1.5),t0,t1,t=>{const big=R()<.15*p.drop;shot(pick(bank),t,Math.pow(big?rr(.4,1):rr(.03,.3),1.5)*(.4+.8*p.drop)*sf,o.bus,rr(.8,1.25)*(1.3-.5*p.drop))})};
+  return o},
+
+ bug(){const o=layer(1);o.ins=[];o.send.gain.value=.3;
+  function mkBug(sp){const osc=ctx.createOscillator(),am=G(.5),lfo=ctx.createOscillator(),ld=G(.5),env=G(0),pn=ctx.createStereoPanner(),lv=G(Math.pow(rr(.25,1),2)*.22);
+   const cr=sp==='コオロギ';osc.frequency.value=cr?rr(3900,4800):rr(3800,4400);const base=cr?rr(28,36):rr(60,80);lfo.frequency.value=base;
+   lfo.connect(ld);ld.connect(am.gain);pn.pan.value=rr(-.9,.9);chain(osc,am,env,pn,lv,o.bus);osc.start();lfo.start();
+   return{sp,env,lfo,base,nx:0,stop(){const t=ctx.currentTime;env.gain.cancelScheduledValues(t);env.gain.setTargetAtTime(0,t,.02);osc.stop(t+.3);lfo.stop(t+.3)}}}
+  function phrase(b,t,p){const e=b.env.gain,tp=p.tempo;
+   if(b.sp==='コオロギ'){const k=2+Math.floor(R()*4);for(let j=0;j<k;j++){const s=t+j*.17/tp;e.setTargetAtTime(1,s,.004);e.setTargetAtTime(0,s+.1/tp,.008)}return k*.17/tp+rr(.3,1.4)/tp}
+   const L=rr(.3,.6);e.setTargetAtTime(1,t,.012);e.setTargetAtTime(0,t+L,.04);return L+(R()<.3?rr(1.5,4):rr(.3,.8))/tp}
+  o.set=p=>{if(o.kind!==p.kind){o.ins.forEach(b=>b.stop());o.ins=[];o.kind=p.kind}
+   while(o.ins.length<p.count)o.ins.push(mkBug(p.kind==='混合'?(o.ins.length%2?'スズムシ':'コオロギ'):p.kind));
+   while(o.ins.length>p.count)o.ins.pop().stop();
+   o.ins.forEach(b=>b.lfo.frequency.setTargetAtTime(b.base*Math.sqrt(p.tempo),ctx.currentTime,.2))};
+  o.tick=(t0,t1,p)=>{o.ins.forEach(b=>{if(!(b.nx>=t0))b.nx=t0+rr(0,1.5);while(b.nx<t1)b.nx+=phrase(b,b.nx,p)})};
+  return o},
+
+ fire(){const o=layer(1);
+  const rg=G(0);chain(st('brown'),F('lowpass',260,.6),rg,o.bus);
+  const lb=F('bandpass',500,1.2),lgn=G(0);chain(st('pink'),lb,lgn,o.bus);
+  const hg=G(0);chain(st('white'),F('highpass',4000,.5),hg,o.bus);
+  const CR=[],POP=[];
+  for(let i=0;i<16;i++){let pr=0;const L=rr(.002,.012),tau=L/3;CR.push(mk(L,t=>{const w=R()*2-1,h=w-pr;pr=w;return h*Math.exp(-t/tau)}))}
+  for(let i=0;i<6;i++){const ft=rr(90,180),tau=rr(.006,.015);POP.push(mk(.08,t=>(R()*2-1)*Math.exp(-t/tau)+Math.sin(2*Math.PI*ft*t)*Math.exp(-t/.02)*.6))}
+  o.c={};o.q={};
+  o.tick=(t0,t1,p)=>{rg.gain.setTargetAtTime((.3+1.2*p.power)*rr(.75,1),t0,.12);lgn.gain.setTargetAtTime(p.power*rr(.2,.7),t0,.06);lb.frequency.setTargetAtTime(rr(350,900),t0,.08);hg.gain.setTargetAtTime(.05+.12*p.power,t0,.3);
+   poi(o.c,.5+40*Math.pow(p.crackle,1.3)*(.4+.6*p.power),t0,t1,s=>shot(pick(CR),s,Math.pow(rr(.05,1),2)*.7,o.bus,rr(.7,1.4)));
+   poi(o.q,.05+1.2*p.pop*p.pop,t0,t1,s=>{shot(pick(POP),s,rr(.4,1)*(.3+.7*p.pop),o.bus,rr(.8,1.2));const k=Math.floor(rr(2,9));for(let j=0;j<k;j++)shot(pick(CR),s+rr(.01,.25),Math.pow(rr(.1,.8),2),o.bus,rr(.8,1.5))})};
+  return o},
+
+ brook(){const o=layer(.9);
+  const air=F('lowpass',8000,.5);air.connect(o.bus);
+  const nb=F('bandpass',900,.6),ng=G(0);chain(st('pink'),nb,ng,air);
+  const bg=G(0);chain(st('brown'),F('lowpass',450,.5),bg,air);
+  const B=[],sr=ctx.sampleRate;
+  for(let i=0;i<36;i++){const f0=250*Math.pow(14,i/35),dl=.043*f0+.0014*Math.pow(f0,1.5),sg=rr(.1,.5)*dl;let ph=0;
+   B.push(mk(Math.min(.25,5/dl),t=>{ph+=2*Math.PI*f0*(1+sg*t)/sr;return Math.sin(ph)*Math.exp(-dl*t)}))}
+  o.set=p=>{const t=ctx.currentTime;ng.gain.setTargetAtTime(.15+.5*p.flow,t,.4);bg.gain.setTargetAtTime(.5*p.flow,t,.4);air.frequency.setTargetAtTime(2500+7000*p.near,t,.4);o.send.gain.setTargetAtTime(.35-.3*p.near,t,.4)};
+  o.tick=(t0,t1,p)=>{nb.frequency.setTargetAtTime(rr(600,1400),t0,.15);
+   poi(o,8+220*Math.pow(p.flow,1.2),t0,t1,s=>{const c=(1-p.size)*35,i=Math.max(0,Math.min(35,Math.round(c+(R()+R()+R()-1.5)*8)));shot(B[i],s,Math.pow(rr(.05,1),2)*(.15+.3*p.near),air,rr(.95,1.08))})};
+  return o}
+};
+
+function initAudio(){
+ ctx=new(window.AudioContext||window.webkitAudioContext)();
+ const comp=ctx.createDynamicsCompressor();comp.threshold.value=-12;comp.knee.value=12;comp.ratio.value=4;comp.attack.value=.01;comp.release.value=.3;
+ master=G(0);master.connect(comp);comp.connect(ctx.destination);
+ rev=ctx.createConvolver();rev.buffer=ir(2.6);const rg=G(.6);rev.connect(rg);rg.connect(master);
+ ['white','pink','brown'].forEach(k=>N[k]=noiseBuf(k,6));
+ LAYERS.forEach(l=>{E[l.id]=MAKE[l.id]();apply(l.id)});
+}
+function apply(id){const e=E[id];if(!e)return;const s=S.L[id];if(e.set)e.set(s);e.out.gain.setTargetAtTime(s.on?s.vol*s.vol*e.K:0,ctx.currentTime,.25)}
+function loop(){
+ const t0=ctx.currentTime,t1=t0+(document.hidden?1.6:.35);
+ LAYERS.forEach(l=>{const s=S.L[l.id];if(s.on&&s.vol>0)E[l.id].tick(t0,t1,s)});
+ if(endAt){const rem=endAt-Date.now();if(rem<=0){stop();return}if(rem<30000)master.gain.setTargetAtTime(S.master*S.master*rem/30000,t0,.3)}
+ status()}
+async function play(){
+ try{if(!ctx)initAudio();await ctx.resume()}catch(e){$('stat').textContent='音声を開始できませんでした';return}
+ playing=true;master.gain.cancelScheduledValues(ctx.currentTime);master.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.4);
+ endAt=S.timer?Date.now()+S.timer*60000:0;clearInterval(iv);iv=setInterval(loop,50);loop();ui()}
+function stop(){playing=false;endAt=0;clearInterval(iv);if(ctx){master.gain.cancelScheduledValues(ctx.currentTime);master.gain.setTargetAtTime(0,ctx.currentTime,.3);setTimeout(()=>{if(!playing)ctx.suspend()},1500)}ui()}
+
+/* ---------- UI ---------- */
+const fmt=(p,v)=>!p?Math.round(v*100)+'%':p.unit==='秒'?(+v).toFixed(1)+'秒':p.unit==='匹'?v+'匹':p.unit==='x'?'×'+(+v).toFixed(2):Math.round(v*100)+'%';
+const range=(id,name,p)=>`<div class="row"><label for="${id}">${name}</label><input type="range" id="${id}" min="${p?p.min:0}" max="${p?p.max:1}" step="${p?p.step:.01}"><output id="${id}-o" for="${id}"></output></div>`;
+function build(){
+ $('grid').innerHTML=LAYERS.map(l=>`<section class="card" id="c-${l.id}" aria-labelledby="h-${l.id}">
+  <div class="top"><h2 id="h-${l.id}">${l.name}</h2><label class="sw"><input type="checkbox" id="${l.id}-on"><span></span><b class="vh">${l.name}をオン</b></label></div>
+  ${range(l.id+'-vol','音量')}
+  ${l.params.map(p=>p.opts?`<div class="row"><label for="${l.id}-${p.id}">${p.name}</label><select id="${l.id}-${p.id}">${p.opts.map(x=>`<option>${x}</option>`).join('')}</select></div>`:range(`${l.id}-${p.id}`,p.name,p)).join('')}
+  <p class="how">${l.how}</p></section>`).join('');
+ $('chips').innerHTML=[...Object.keys(PRESETS),'ランダム'].map(k=>`<button type="button" data-p="${k}">${k}</button>`).join('');
+ // 情景の生成部分
+ $('stars').innerHTML=Array.from({length:70},()=>`<circle cx="${rr(0,1200).toFixed(0)}" cy="${rr(5,215).toFixed(0)}" r="${rr(.6,1.7).toFixed(1)}" opacity="${rr(.3,.95).toFixed(2)}"/>`).join('');
+ $('refl').innerHTML=Array.from({length:10},(_,i)=>{const w=rr(14,60)*(1-i*.06);return`<rect x="${(900-w/2).toFixed(0)}" y="${244+i*9}" width="${w.toFixed(0)}" height="2.5" rx="1"/>`}).join('');
+ const hy=x=>280+(x>300?Math.pow((x-300)/340,2)*160:0)+6*Math.sin(x/60);
+ let hp='M0 '+hy(0).toFixed(1);for(let x=20;x<=640;x+=20)hp+=` L${x} ${hy(x).toFixed(1)}`;$('hill').setAttribute('d',hp+' L640 440 L0 440Z');
+ const pine=(x,y,h)=>{const w=h*.42;let d='';for(let k=0;k<3;k++){const top=y-h+k*h*.25,bot=y-h*.45+k*h*.22,ww=w*(.55+k*.25);d+=`M${x.toFixed(1)} ${top.toFixed(1)}L${(x+ww/2).toFixed(1)} ${bot.toFixed(1)}L${(x-ww/2).toFixed(1)} ${bot.toFixed(1)}Z`}return d+`M${(x-2).toFixed(1)} ${(y-h*.12).toFixed(1)}h4v${(h*.14).toFixed(1)}h-4Z`};
+ let tr='';for(let x=-10;x<480;x+=rr(16,32)){tr+=`<path class="tree" d="${pine(x,hy(x)+8,rr(50,115)*(x<380?1:.75))}" style="animation-delay:-${rr(0,3).toFixed(2)}s"/>`}$('trees').innerHTML=tr;
+ let gr='';for(let x=0;x<300;x+=rr(5,10)){const h=rr(18,46);gr+=`<path d="M${x.toFixed(0)} 444 Q${(x+rr(-6,6)).toFixed(0)} ${(444-h/2).toFixed(0)} ${(x+rr(-12,12)).toFixed(0)} ${(444-h).toFixed(0)}"/>`}$('grass').innerHTML=gr;
+ $('chirps').innerHTML=Array.from({length:16},()=>{const x=rr(20,280),y=rr(392,428);return`<path class="chirp" d="M${x.toFixed(0)} ${y.toFixed(0)} a6 6 0 0 1 0 -10 M${(x+5).toFixed(0)} ${(y+3).toFixed(0)} a10 10 0 0 1 0 -16" style="animation-delay:-${rr(0,1.1).toFixed(2)}s;animation-duration:${rr(.8,1.6).toFixed(2)}s"/>`}).join('');
+ let rn='';for(let i=0;i<170;i++){const x=rr(0,1260),y=rr(-440,440);rn+=`<line x1="${x.toFixed(0)}" y1="${y.toFixed(0)}" x2="${(x-1.3).toFixed(1)}" y2="${(y+14).toFixed(0)}"/>`}$('fall').innerHTML=rn;
+ $('streaks').innerHTML=[[540,60],[620,170],[760,110],[880,200],[980,150]].map(([x,y],i)=>`<path class="streak" d="M${x-400} ${y} c120 -24 240 12 360 -6 s200 -20 320 6" style="animation-delay:-${(i*.7).toFixed(1)}s"/>`).join('');
+}
+function syncUI(){
+ LAYERS.forEach(l=>{const o=S.L[l.id];$(l.id+'-on').checked=o.on;$(l.id+'-vol').value=o.vol;$(l.id+'-vol-o').textContent=fmt(null,o.vol);
+  l.params.forEach(p=>{const el=$(`${l.id}-${p.id}`);el.value=o[p.id];if(!p.opts)$(`${l.id}-${p.id}-o`).textContent=fmt(p,o[p.id])});
+  $('c-'+l.id).classList.toggle('off',!o.on)});
+ $('master').value=S.master;$('master-o').textContent=fmt(null,S.master);$('timer').value=String(S.timer);
+ document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.p===S.preset)));
+ paint()}
+function paint(){
+ const sv=$('scene'),L=S.L;
+ sv.style.setProperty('--rain',L.rain.on?(.25+.75*L.rain.amount).toFixed(2):'0');
+ sv.style.setProperty('--wind',L.wind.on?(.15+.85*L.wind.speed).toFixed(2):'0');
+ sv.style.setProperty('--period',String(L.wave.period));sv.style.setProperty('--flow',String(L.brook.flow));
+ ['wave','fire','brook','bug'].forEach(id=>$('g-'+id).classList.toggle('off',!L[id].on));
+ $('t-wind').classList.toggle('off',!L.wind.on);$('t-rain').classList.toggle('off',!L.rain.on);
+ $('fscale').setAttribute('transform',`scale(${(.55+.85*L.fire.power).toFixed(2)})`);$('glow').setAttribute('r',(60+110*L.fire.power).toFixed(0));
+ [...$('chirps').children].forEach((c,i)=>c.style.display=i<L.bug.count?'':'none');
+ sv.classList.toggle('on',playing)}
+function status(){const el=$('stat');let t='停止中';if(playing){t='再生中';if(endAt){const r=Math.max(0,Math.ceil((endAt-Date.now())/1000));t+=` · 残り ${Math.floor(r/60)}:${String(r%60).padStart(2,'0')}`}}if(el.textContent!==t)el.textContent=t}
+function ui(){$('plbl').textContent=playing?'停止':'再生';$('pico').setAttribute('d',playing?'M4 3h4v14H4zM12 3h4v14h-4z':'M5 3l12 7-12 7z');status();paint()}
+function changed(id){save();if(id)apply(id);else LAYERS.forEach(l=>apply(l.id))}
+function setPreset(k){
+ if(k==='ランダム'){LAYERS.forEach(l=>{const o=S.L[l.id];o.on=R()<.5;o.vol=+rr(.35,.85).toFixed(2);l.params.forEach(p=>{o[p.id]=p.opts?pick(p.opts):+(p.min+R()*(p.max-p.min)).toFixed(p.step<1?2:0)})});
+  if(!LAYERS.some(l=>S.L[l.id].on))S.L[pick(LAYERS).id].on=true}
+ else{const d=def(),P=PRESETS[k];LAYERS.forEach(l=>{S.L[l.id]=Object.assign(d.L[l.id],{on:false},P[l.id]||{})})}
+ S.preset=k;syncUI();changed()}
+
+function bind(){
+ $('grid').addEventListener('input',e=>{const m=/^(\w+)-(\w+)$/.exec(e.target.id);if(!m)return;const [,id,k]=m,o=S.L[id],el=e.target;
+  const v=el.type==='checkbox'?el.checked:el.tagName==='SELECT'?el.value:parseFloat(el.value);o[k]=v;S.preset='';
+  const out=$(el.id+'-o');if(out)out.textContent=fmt(LAYERS.find(l=>l.id===id).params.find(p=>p.id===k),v);
+  $('c-'+id).classList.toggle('off',!o.on);document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed','false'));
+  paint();changed(id)});
+ $('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setPreset(b.dataset.p)});
+ $('master').addEventListener('input',e=>{S.master=parseFloat(e.target.value);$('master-o').textContent=fmt(null,S.master);if(ctx&&playing)master.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.1);save()});
+ $('timer').addEventListener('change',e=>{S.timer=+e.target.value;if(playing){endAt=S.timer?Date.now()+S.timer*60000:0;master.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.3)}status();save()});
+ $('play').addEventListener('click',()=>playing?stop():play());
+ $('scene').addEventListener('click',e=>{const g=e.target.closest('[data-id]');if(!g)return;const id=g.dataset.id;S.L[id].on=!S.L[id].on;S.preset='';syncUI();changed(id)});
+}
+
+const hot=window.claude&&window.claude.hot;
+if(hot&&hot.snapshot)hot.snapshot(()=>S);
+const boot=d=>{S=merge(d&&d.L?d:load());build();bind();syncUI();ui()};
+if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data);
+}
+</script>
+</body>
+</html>

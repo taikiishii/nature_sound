@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 生成した音声・キャッシュ
+ai/out/
+ai/cache/
+*.wav
+*.flac
+*.mp3
+
+# モデル・認証情報
+*.safetensors
+*.ckpt
+.env
+token
+
+# OS / エディタ
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.claude/
