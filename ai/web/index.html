@@ -177,10 +177,11 @@ function dspEngine(id){ // 初めて合成音を選んだときに作る（雨�
 function setSource(id){ // 0.5秒ほどで切り替える
  const r=RT[id],dsp=S.L[id].src==='dsp',t=ctx.currentTime;
  if(dsp)dspEngine(id);
- r.aiG.gain.setTargetAtTime(dsp?0:1,t,.15);r.dspG.gain.setTargetAtTime(dsp?NatureDSP.trim(id,S.L[id].gen):0,t,.15)}
+ r.aiG.gain.setTargetAtTime(dsp?0:1,t,.15);const k=dsp?NatureDSP.trim(id,S.L[id].gen):0,cur=r.dspG.gain.value;
+ r.dspG.gain.setTargetAtTime(k,t,id==='waves'&&cur>.01&&k>cur?4:.15)} // 波を小さくしたとき、砕けている途中の大波まで持ち上げないよう、補正はゆっくり上げる
 function dspTick(){
- if(!playing)return;const t0=ctx.currentTime,t1=t0+(document.hidden?1.6:.35);
- SCHEMA.forEach(l=>{const r=RT[l.id],o=S.L[l.id];if(r.dsp&&o.src==='dsp'&&o.on)r.dsp.tick(t0,t1,dspP(l.id))})}
+ if(!playing)return;const now=ctx.currentTime,ahead=document.hidden?2.2:.35;
+ SCHEMA.forEach(l=>{const r=RT[l.id],o=S.L[l.id];if(r.dsp&&o.src==='dsp'&&o.on)NatureDSP.pump(r.dsp,dspP(l.id),now,ahead)})}
 
 /* ---------- 生成と読み込み ---------- */
 async function refresh(id){

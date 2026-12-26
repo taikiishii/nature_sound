@@ -1,10 +1,12 @@
-/* 合成音（信号処理）エンジン。
-   リポジトリ直下の index.html（ブラウザ版）と同じ方式を、AI 環境音ミキサーで聞き比べるために移植したもの。
+/* 合成音（信号処理）エンジン。録音は使わず、すべて計算で音を作る。
+   AI 環境音ミキサー（ai/web/index.html）とブラウザ版（リポジトリ直下の index.html）の両方がこのエンジンを使う。
+   ブラウザ版は 1 ファイルで動くよう、このファイルの中身を埋め込んでいる。ここを直したら tools/embed_dsp.py で埋め込み直す。
    音量・距離・広がり・残響はミキサー側でかけるので、ここでは音源だけを作る。
    使い方: const dsp = NatureDSP.create(audioContext); const e = dsp.make('rain', destNode);
-           e.set(params); 定期的に e.tick(t0, t1, params) を呼ぶ（t1 まで先の発音を予約する）。 */
+           if(e.set) e.set(params); 再生中は 50ms ほどの間隔で NatureDSP.pump(e, params, ctx.currentTime, 先読み秒数) を呼ぶ。 */
 window.NatureDSP = (() => {
 const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random());
+const lerpAt=(a,z)=>{const i=Math.max(0,Math.min(a.length-1,z)),j=Math.floor(i),k=Math.min(a.length-1,j+1);return a[j]+(a[k]-a[j])*(i-j)}; // 表の値を、段階の途中（1.5 番目など）は直線でつないで読む
 const R=Math.random,rr=(a,b)=>a+R()*(b-a),pick=a=>a[Math.floor(R()*a.length)];
 
 // 1粒の泡の音。約 q 周期で 1/e に減衰し、減衰の速さの xi 倍で音程がわずかに上がる
@@ -29,6 +31,8 @@ const BROOK=[
  {band:[-22,-9,-6,-6,-10,-16],pk:800,flu:.7,rate:90,f:1200,lo:420,g:.42,sp:10,sg:1.1,long:.35,glug:.8,gf:760,gg:.32,low:.02,lf:200},
  {band:[-15,-4,-2,-3,-5,-12],pk:750,flu:.5,rate:110,f:1100,lo:360,g:.55,sp:8,sg:1.3,long:.2,glug:.5,gf:560,gg:.36,low:.08,lf:200},
  {band:[-6,-1,0,1,-1,-8],pk:600,flu:.5,rate:90,f:1000,lo:260,g:.5,sp:12,sg:1.6,long:.1,glug:.2,gf:380,gg:.35,low:.35,lf:240}];
+// 流れの強さ（0〜3。途中の値は前後の段階を直線でつなぐ）と泡の音の高さの倍率から、使う値を求める
+function brookAt(z,pitch){const o={};for(const k in BROOK[0])o[k]=k==='band'?BROOK[0].band.map((_,i)=>lerpAt(BROOK.map(b=>b.band[i]),z)):lerpAt(BROOK.map(b=>b[k]),z)*(k==='f'||k==='gf'||k==='pk'||k==='lo'?pitch:1);return o}
 
 // 遠雷 1 回ぶんの波形を作る。ギザギザに折れた稲妻の道すじを 3 次元で作り、道すじの各点から出た衝撃波（N 字形の圧力波）が、
 // 距離に応じた時間差で届くのを足し合わせる。道すじが聞く人に対して横向きの部分は音が一度に届いて「ドーン」、奥へ延びる部分は長く「ゴロゴロ」になる。
@@ -152,18 +156,18 @@ function create(c){
    // 家の外: すき間風の笛。細い帯域のノイズなので、純粋な音程にはならない
    const WH=[[430,-.35],[690,.4]].map(([f,x])=>{const b1=F('bandpass',f,22),b2=F('bandpass',f,22),g=G(0),pn=c.createStereoPanner();pn.pan.value=x;chain(src('white'),b1,b2,g,pn,o.bus);return{f,b1,b2,g,x:0}});
    const ou=[[.7,.35],[3.5,.85],[12,.4]].map(([tau,w])=>({tau,w,x:0}));let lt=null,hist=[],dir=1,flip=0;
-   o.tick=(t0,t1,p)=>{const dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;const W=WIND[p.place]||WIND['松林'],z=p.level;
+   o.tick=(t0,t1,p)=>{const dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;const W=WIND[p.place]||WIND['松林'],z=p.level,tn=p.tone??1; // gust: 突風の強さ、tone: 音の高さ（どちらも 1 が標準）
     let v=0;ou.forEach(u=>{u.x+=-u.x/u.tau*dt+Math.sqrt(2*dt/u.tau)*gauss();v+=u.w*u.x}); // 速い乱れ・突風・ゆっくりした強弱（標準偏差およそ1）
-    const rel=p.steady?1:Math.max(.35,Math.min(1.65,Math.exp(.23*v)));hist.push([t0,rel]);while(hist.length>2&&hist[1][0]<t0-4)hist.shift();
+    const rel=p.steady?1:Math.max(.35,Math.min(1.65,Math.exp(.23*(p.gust??1)*v)));hist.push([t0,rel]);while(hist.length>2&&hist[1][0]<t0-4)hist.shift();
     if(t0>flip){dir=R()<.5?-1:1;flip=t0+rr(15,40)}
     const at=d=>{const q=t0-d;for(let i=hist.length-1;i>=0;i--)if(hist[i][0]<=q)return hist[i][1];return hist[0][1]};
-    lg.gain.setTargetAtTime(W.low[z]*Math.pow(rel,1.8),t0,.15);
+    lg.gain.setTargetAtTime(lerpAt(W.low,z)*Math.pow(rel,1.8),t0,.15);
     PT.forEach(k=>{const r=at((k.x*dir+.7)*1.1),U=p.U*r,e=Math.pow(r,2.3); // 音の強さは風速のおよそ 2.3 乗（振幅）
-     k.b.frequency.setTargetAtTime(W.fc(U),t0,.2);k.bg.gain.setTargetAtTime(W.body[z]*e,t0,.12);
-     k.h.frequency.setTargetAtTime(W.hf*Math.pow(r,.25),t0,.2);k.hg.gain.setTargetAtTime(W.hiss[z]*e*Math.pow(r,.6),t0,.12);
-     if(W.rate)poi(k.c,Math.min(45,W.rate*U*r),t0,t1,u=>burst(u,'bandpass',rr(2200,8500),1,rr(.0008,.004),W.grain[z]*e*Math.pow(R(),2),k.x+rr(-.25,.25),o.bus))});
-    WH.forEach((w,i)=>{const r=at(i*.6);w.x+=-w.x/2*dt+Math.sqrt(dt)*gauss();const f=w.f*Math.pow(r,.7)*Math.pow(p.U/5,.25)*(1+.02*w.x);
-     [w.b1,w.b2].forEach(b=>b.frequency.setTargetAtTime(f,t0,.15));w.g.gain.setTargetAtTime(W.wh?W.wh[z]*Math.pow(Math.max(0,r-(i?.95:.75)),1.4):0,t0,.18)})};
+     k.b.frequency.setTargetAtTime(W.fc(U)*tn,t0,.2);k.bg.gain.setTargetAtTime(lerpAt(W.body,z)*e,t0,.12);
+     k.h.frequency.setTargetAtTime(Math.min(12000,W.hf*tn*Math.pow(r,.25)),t0,.2);k.hg.gain.setTargetAtTime(lerpAt(W.hiss,z)*e*Math.pow(r,.6),t0,.12);
+     if(W.rate)poi(k.c,Math.min(45,W.rate*U*r),t0,t1,u=>burst(u,'bandpass',rr(2200,8500),1,rr(.0008,.004),lerpAt(W.grain,z)*e*Math.pow(R(),2),k.x+rr(-.25,.25),o.bus))});
+    WH.forEach((w,i)=>{const r=at(i*.6);w.x+=-w.x/2*dt+Math.sqrt(dt)*gauss();const f=w.f*tn*Math.pow(r,.7)*Math.pow(p.U/5,.25)*(1+.02*w.x);
+     [w.b1,w.b2].forEach(b=>b.frequency.setTargetAtTime(f,t0,.15));w.g.gain.setTargetAtTime(W.wh?lerpAt(W.wh,z)*Math.pow(Math.max(0,r-(i?.95:.75)),1.4):0,t0,.18)})};
    return o},
 
   rain(dest){const o=layer(.9,dest);
@@ -204,7 +208,7 @@ function create(c){
    return o},
 
   bug(dest){const o=layer(1,dest);o.ins=[];
-   // 1匹ずつ、種ごとの鳴き方（音程・倍音・パルスの間隔・節の形）で鳴かせる。数値の出典は README の参考文献
+   // 1匹ずつ、種ごとの鳴き方（音程・倍音・パルスの間隔・節の形）で鳴かせる。数値の出典は README の参考資料
    const wet=G(.12),cv=c.createConvolver();cv.buffer=room(1.2,.28);o.bus.connect(cv);chain(cv,wet,o.out); // 草むら・林の響き
    const air=G(.012);chain(st('pink'),F('lowpass',1500,.4),air,o.bus); // 夜の空気のかすかな「サー」
    const wv=h=>c.createPeriodicWave(new Float32Array(h.length+1),Float32Array.from([0,...h]),{disableNormalization:true});
@@ -298,10 +302,10 @@ function create(c){
    const near=()=>.12/(R()+.12); // 大きさの分布: 小さい音ほど多く、まれに大きい（1/x）
    const SP=[-.6,-.1,.35,.75].map(x=>({x:x+rr(-.15,.15),f:rr(380,800),until:0,next:0})); // 石の間の決まった場所
    let lt=null,y=0;
-   o.set=p=>{const t=c.currentTime,B=BROOK[p.level];sh.gain.setTargetAtTime(p.far?-3:0,t,.4);
-    [0,1].forEach(i=>{const w=p.far?.45:1;wa[i].gain.setTargetAtTime((1+w)/2,t,.4);wb[i].gain.setTargetAtTime((1-w)/2,t,.4)});
-    live.gain.setTargetAtTime(p.far?.45:1,t,.4);rf.frequency.setTargetAtTime(B.lf,t,.4);rg.gain.setTargetAtTime(B.low,t,.4)};
-   o.tick=(t0,t1,p)=>{const B=BROOK[p.level],dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;
+   o.set=p=>{const t=c.currentTime,B=brookAt(p.level,p.pitch??1),far=+p.far;sh.gain.setTargetAtTime(-3*far,t,.4);
+    [0,1].forEach(i=>{const w=1-.55*far;wa[i].gain.setTargetAtTime((1+w)/2,t,.4);wb[i].gain.setTargetAtTime((1-w)/2,t,.4)});
+    live.gain.setTargetAtTime(1-.55*far,t,.4);rf.frequency.setTargetAtTime(B.lf,t,.4);rg.gain.setTargetAtTime(B.low,t,.4)};
+   o.tick=(t0,t1,p)=>{const B=brookAt(p.level,p.pitch??1),far=+p.far,dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;
     y+=-y/1.2*dt+Math.sqrt(2*dt/1.2)*gauss();pk.frequency.setTargetAtTime(B.pk*Math.pow(2,.38*Math.max(-2,Math.min(2,y))),t0,.15); // こもりの高さがゆっくり動く
     BD.forEach((d,i)=>{d.x+=-d.x/.9*dt+Math.sqrt(2*dt/.9)*gauss();d.g.gain.setTargetAtTime(Math.pow(10,(B.band[i]+B.flu*d.x)/20),t0,.12)});
     poi(o,B.rate,t0,t1,t=>{const f=B.f*Math.pow(2,1.1*gauss());if(f<B.lo||f>9000)return;
@@ -367,22 +371,27 @@ const TABLE={stream:['flow','perspective',[[-29.6,-31.8],[-20.3,-21.6],[-16.3,-1
  insects:['kind','density',[[-23.7,-22.6],[-27,-25.7],[-24.5,-24.1],[-22.1,-20.4]]]};
 const TARGET_DB=-20;
 const GUST_DB={wind:3}; // 風は突風の当たり方で平均音量が数 dB 変わるので、一定の風で測る（calibrate.html の steady）。突風で平均が上がるぶんをここで引く
-const trim=(id,g)=>{const tb=TABLE[id];return Math.pow(10,(TARGET_DB-(GUST_DB[id]||0)-tb[2][g[tb[0]]][g[tb[1]]])/20)};
+const level=(id,i,j)=>{const m=TABLE[id][2];return Math.pow(10,(TARGET_DB-(GUST_DB[id]||0)-lerpAt(m.map(r=>lerpAt(r,j)),i))/20)}; // 表の i 行 j 列（途中の値も可）の音量補正
+const trim=(id,g)=>level(id,g[TABLE[id][0]],g[TABLE[id][1]]);
 
 // 音割れ防止: 音量補正のあとに通す。0.6 まではそのまま通し、それを超えた山だけを 0.98 未満になめらかに丸める
 function limit(c){const pre=c.createGain(),sh=c.createWaveShaper(),n=4097;pre.gain.value=.2; // 波形整形の入力は ±1 までなので、5 倍までの山を受けられるよう縮めて渡す
  sh.curve=Float32Array.from({length:n},(_,i)=>{const x=(i/(n-1)*2-1)*5,a=Math.abs(x);return a<=.6?x:Math.sign(x)*(.6+.38*Math.tanh((a-.6)/.38))});
  pre.connect(sh);return{in:pre,out:sh}}
 
+// 再生中に呼ぶ。now から ahead 秒先まで、0.05 秒ずつ区切って発音を予約する。
+// 画面が裏に回るとブラウザがタイマーを 1 秒間隔ほどに間引くので、ahead を長くする。それでも区切りは変えず、風や火の揺れ方が変わらないようにする
+function pump(e,p,now,ahead){if(!(e.pt>=now))e.pt=now;while(e.pt<now+ahead){e.tick(e.pt,e.pt+.05,p);e.pt+=.05}}
+
 // OfflineAudioContext で T 秒を描画する。全部の発音を先に予約すると部品が数万個になって極端に遅いので、
 // 0.25 秒ごとに描画を止め、次の 0.25 秒ぶんだけ予約する
 function render(oc,id,g,T,dest=oc.destination){
  const m=MAP[id],p=m.p(g),tg=oc.createGain(),step=.25;tg.gain.value=trim(id,g);const lm=limit(oc);tg.connect(lm.in);lm.out.connect(dest);
  const e=create(oc).make(m.type,tg);if(e.set)e.set(p);
- const pump=t=>{for(let i=0;i<5;i++)e.tick(t+i*.05,t+(i+1)*.05,p)}; // 画面での再生と同じ 0.05 秒刻みで呼ぶ（風や火の揺れの速さが刻みに依存するため）
- pump(0);
- for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{pump(t);oc.resume()});
+ const step5=t=>{for(let i=0;i<5;i++)e.tick(t+i*.05,t+(i+1)*.05,p)}; // 画面での再生と同じ 0.05 秒刻みで呼ぶ（風や火の揺れの速さが刻みに依存するため）
+ step5(0);
+ for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{step5(t);oc.resume()});
  return oc.startRendering()}
 
-return{create,render,limit,thunder,MAP,TABLE,trim};
+return{create,render,pump,limit,level,MAP,TABLE,trim};
 })();

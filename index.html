@@ -51,6 +51,7 @@ select{font-family:inherit;font-size:16px;background:var(--bg);color:var(--ink);
 .sw input:focus-visible+span{outline:3px solid var(--ac2);outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 footer{color:var(--mu);font-size:14px;padding-bottom:36px}
+footer a{color:var(--ac2)}
 footer p{margin:0 0 6px;max-width:75ch}
 /* scene */
 .scene text{font:500 18px "Zen Maru Gothic",sans-serif;fill:#d9ebe7;paint-order:stroke;stroke:#071820;stroke-width:4px}
@@ -165,49 +166,453 @@ footer p{margin:0 0 6px;max-width:75ch}
 <main class="wrap grid" id="grid"></main>
 
 <footer class="wrap">
-  <p>すべての音は Web Audio API のノイズ・フィルター・オシレーターと、ランダムな発音タイミング（ポアソン過程）の組み合わせで作っています。設定はこのブラウザに保存されます。</p>
-  <p>次の段階では、本物らしさが足りない音（波・焚き火など）を、AI（Stable Audio Open など）で作った素材レイヤーに置き換えたり混ぜたりする想定です。</p>
+  <p>すべての音は、録音を使わず、このブラウザの中で計算して作っています。どれも乱数で決まるので、同じ設定でも同じ音は二度と鳴りません。設定はこのブラウザに保存されます。</p>
+  <p>作り方と参考にした論文は <a href="https://github.com/taikiishii/nature_sound">GitHub の README</a> にあります。</p>
 </footer>
 
+<script id="dsp">
+/* 合成音（信号処理）エンジン。録音は使わず、すべて計算で音を作る。
+   AI 環境音ミキサー（ai/web/index.html）とブラウザ版（リポジトリ直下の index.html）の両方がこのエンジンを使う。
+   ブラウザ版は 1 ファイルで動くよう、このファイルの中身を埋め込んでいる。ここを直したら tools/embed_dsp.py で埋め込み直す。
+   音量・距離・広がり・残響はミキサー側でかけるので、ここでは音源だけを作る。
+   使い方: const dsp = NatureDSP.create(audioContext); const e = dsp.make('rain', destNode);
+           if(e.set) e.set(params); 再生中は 50ms ほどの間隔で NatureDSP.pump(e, params, ctx.currentTime, 先読み秒数) を呼ぶ。 */
+window.NatureDSP = (() => {
+const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random());
+const lerpAt=(a,z)=>{const i=Math.max(0,Math.min(a.length-1,z)),j=Math.floor(i),k=Math.min(a.length-1,j+1);return a[j]+(a[k]-a[j])*(i-j)}; // 表の値を、段階の途中（1.5 番目など）は直線でつないで読む
+const R=Math.random,rr=(a,b)=>a+R()*(b-a),pick=a=>a[Math.floor(R()*a.length)];
+
+// 1粒の泡の音。約 q 周期で 1/e に減衰し、減衰の速さの xi 倍で音程がわずかに上がる
+const chirp=(f,q,xi,t)=>{const k=f*t;return Math.sin(2*Math.PI*k*(1+xi*k/q/2))*Math.exp(-k/q)*(1-Math.exp(-2.5*k))};
+// 無数の泡が重なった水音を、1オクターブほどの帯ごとに作る。どの高さの泡も同じ周期数（約 2.5 周期）で消え、大きさの分布は 1/x の裾を持つ。左右の耳に届く時間も最大 0.13ms ずらす（高い音ほど左右に広がる）。
+// ループの長さは帯ごとに変え、繰り返しが重ならないようにする
+const BANDS=[[260,520,1500,.25],[520,1040,2400,.35],[1040,2080,3600,.55],[2080,4160,5000,.95],[4160,8320,5000,1],[8320,15500,5000,1]],WB={}; // [下限, 上限, 1秒あたりの泡の数, 左右の広がり]
+function waterBands(sr){
+ if(!WB[sr])WB[sr]=BANDS.map(([lo,hi,rate,wd],b)=>{const n=Math.floor(sr*(7.3+1.37*b)),L=new Float32Array(n),Rr=new Float32Array(n),m=Math.floor(rate*n/sr);
+  // 先に 160 種類の泡の型を作り、時刻・大きさ・向きを変えて重ねる（1粒ずつ計算するより約6倍速い）
+  const T=[...Array(160)].map((_,j)=>{const f=lo*Math.pow(hi/lo,(j+R())/160),q=rr(1.8,3.4),xi=rr(0,.15);return Float32Array.from({length:Math.ceil(4.5*q/f*sr)},(_,u)=>chirp(f,q,xi,u/sr))});
+  const add=(D,v,i,g)=>{for(let u=0;u<v.length;u++){D[i]+=g*v[u];if(++i===n)i=0}};
+  for(let j=0;j<m;j++){const v=pick(T),a=.2/(R()+.2)*(R()<.5?-1:1),th=(1+wd*rr(-1,1))*Math.PI/4,i=Math.floor(R()*n);
+   add(L,v,i,a*Math.cos(th));add(Rr,v,(i+Math.round(rr(-1,1)*.00013*sr)+n)%n,a*Math.sin(th))}
+  let e=0;for(let i=0;i<n;i++)e+=L[i]*L[i]+Rr[i]*Rr[i];e=.1/Math.sqrt(e/2/n);for(let i=0;i<n;i++){L[i]*=e;Rr[i]*=e} // 帯ごとの平均音量を -20 dBFS にそろえる
+  return{n,L,R:Rr}});
+ return WB[sr]}
+// せせらぎの流れ方ごとの値。band: 帯ごとの音量 dB、pk: こもりの高さ、flu: 音量のゆらぎ dB、rate/f/lo/g/long: 近くの泡の数・中心の高さ・高さの下限・音量・長く響く泡の割合、
+// glug/gf/gg: 「コポコポ」の頻度・高さ・音量、sp/sg: はねるしずくの数・音量、low/lf: 低い「ゴー」
+const BROOK=[
+ {band:[-34,-21,-17,-15,-18,-25],pk:900,flu:1.4,rate:60,f:1350,lo:480,g:.18,sp:4,sg:.35,long:.55,glug:1,gf:880,gg:.17,low:.01,lf:200},
+ {band:[-22,-9,-6,-6,-10,-16],pk:800,flu:.7,rate:90,f:1200,lo:420,g:.42,sp:10,sg:1.1,long:.35,glug:.8,gf:760,gg:.32,low:.02,lf:200},
+ {band:[-15,-4,-2,-3,-5,-12],pk:750,flu:.5,rate:110,f:1100,lo:360,g:.55,sp:8,sg:1.3,long:.2,glug:.5,gf:560,gg:.36,low:.08,lf:200},
+ {band:[-6,-1,0,1,-1,-8],pk:600,flu:.5,rate:90,f:1000,lo:260,g:.5,sp:12,sg:1.6,long:.1,glug:.2,gf:380,gg:.35,low:.35,lf:240}];
+// 流れの強さ（0〜3。途中の値は前後の段階を直線でつなぐ）と泡の音の高さの倍率から、使う値を求める
+function brookAt(z,pitch){const o={};for(const k in BROOK[0])o[k]=k==='band'?BROOK[0].band.map((_,i)=>lerpAt(BROOK.map(b=>b.band[i]),z)):lerpAt(BROOK.map(b=>b[k]),z)*(k==='f'||k==='gf'||k==='pk'||k==='lo'?pitch:1);return o}
+
+// 遠雷 1 回ぶんの波形を作る。ギザギザに折れた稲妻の道すじを 3 次元で作り、道すじの各点から出た衝撃波（N 字形の圧力波）が、
+// 距離に応じた時間差で届くのを足し合わせる。道すじが聞く人に対して横向きの部分は音が一度に届いて「ドーン」、奥へ延びる部分は長く「ゴロゴロ」になる。
+// 低い音しかないので 8kHz で計算し、再生時にブラウザが変換する
+const TSR=8000;
+function thunder(){
+ const km=rr(3.5,8),pts=[],c0=340,step=2.5; // km: 稲妻までの水平距離
+ // 道すじ: 向きを少しずつ変えながら進む（細かい折れ＋大きな折れ）
+ const path=(x,y,z,dx,dy,dz,len,amp)=>{let bx=dx,by=dy,bz=dz,n=0,ux=dx,uy=dy,uz=dz;
+  for(let d=0;d<len;d+=step){if(n--<=0){n=Math.floor(rr(6,60));ux=bx+.55*gauss();uy=by+.55*gauss();uz=bz+.35*gauss();const m=Math.hypot(ux,uy,uz)||1;ux/=m;uy/=m;uz/=m}
+   x+=ux*step+.6*gauss();y+=uy*step+.6*gauss();z=Math.max(5,z+uz*step+.6*gauss());pts.push([x,y,z,amp])}
+  return[x,y,z]};
+ const az=rr(0,2*Math.PI),top=path(0,km*1000,5,0,0,1,rr(4000,6500),R()<.45?.35:1); // 地面から雲まで。落雷しない雲の中だけの放電も多いので、弱いときもある
+ path(...top,Math.cos(az),Math.sin(az),0,rr(3000,8000),.8); // 雲の中を横へ延びる
+ for(let i=0,m=Math.floor(rr(1,4));i<m;i++){const q=pts[Math.floor(R()*pts.length)],a=rr(0,2*Math.PI);path(q[0],q[1],q[2],Math.cos(a),Math.sin(a),rr(-.3,.2),rr(500,2500),rr(.25,.6))} // 枝分かれ
+ let near=1e9,far=0;pts.forEach(q=>{q[4]=Math.hypot(q[0],q[1],q[2]);near=Math.min(near,q[4]);far=Math.max(far,q[4])});
+ const tail=5,n=Math.ceil(((far-near)/c0+tail)*TSR),D=[new Float32Array(n),new Float32Array(n)];
+ // 衝撃波が通り過ぎる長さ。遠くまで伝わるほど延びて低い音になる
+ const T0=.011*Math.pow(near/3500,.25)*rr(.85,1.25),NW=[.75,.9,1.05,1.25,1.5].map(k=>{const m=Math.round(T0*k*TSR);return Float32Array.from({length:m},(_,i)=>{const u=i/(m-1);return(1-2*u)*Math.min(1,u*12,(1-u)*12)})});
+ const strokes=[[0,1]];while(strokes.length<4&&R()<.5)strokes.push([strokes[strokes.length-1][0]+rr(.04,.12),rr(.3,.8)]); // 同じ道すじを続けて流れる放電
+ pts.forEach(q=>{const pan=Math.max(-1,Math.min(1,q[0]/q[4]*1.3)),w=pick(NW),t=(q[4]-near)/c0;
+  strokes.forEach(([dt,sa])=>{for(let e=0;e<4;e++){ // e=0 は直接届く音、ほかは空気のむら・山・地面で散って遅れて届く音
+    const lag=e?-Math.log(1-R())*1.1:0;if(lag>tail-.2)continue;const a=q[3]*sa*(near/q[4])*(e?.42*(R()<.5?-1:1)*Math.exp(-lag/2.5):1),pn=e?rr(-1,1):pan;
+    for(let ch=0;ch<2;ch++){const g=a*Math.sqrt((1+(ch?pn:-pn)*.8)/2),d=D[ch];let i=Math.floor((t+dt+lag+(ch?-1:1)*pn*.0004)*TSR)+4;for(let u=0;u<w.length&&i<n;u++,i++)d[i]+=g*w[u]}}})});
+ // 空気に吸われて高い音が減る（遠いほど低い音だけが残る）
+ const k=1-Math.exp(-2*Math.PI*(1100/(near/1000))/TSR),rise=rr(.05,.7)*TSR,h=1-Math.exp(-2*Math.PI*22/TSR);
+ D.forEach(d=>{let a=0,b=0,l=0;for(let i=0;i<n;i++){a+=k*(d[i]-a);b+=k*(a-b);l+=h*(b-l);d[i]=(b-l)*Math.min(1,i/rise,(n-i)/(1.5*TSR))}});
+ // いちばん大きい 1 秒の平均音量を約 -15 dBFS にそろえ、飛び出した山は丸める（大きな音でも音割れせず、小さなスピーカーでも聞こえやすい）
+ let mx=0;for(let k=0;k<n;k+=TSR/4){let e=0;for(let i=k;i<Math.min(n,k+TSR);i++)e+=D[0][i]**2+D[1][i]**2;mx=Math.max(mx,e/2/TSR)}
+ const z=1/(2.2*Math.sqrt(mx));D.forEach(d=>{for(let i=0;i<n;i++)d[i]=.4*Math.tanh(d[i]*z)});
+ return{D,n,km}}
+
+function create(c){
+ const N={};
+ const G=v=>{const g=c.createGain();g.gain.value=v;return g};
+ const F=(type,f,q=.7)=>{const x=c.createBiquadFilter();x.type=type;x.frequency.value=f;x.Q.value=q;return x};
+ const chain=(...n)=>{for(let i=0;i<n.length-1;i++)n[i].connect(n[i+1]);return n[n.length-1]};
+
+ function noiseBuf(kind,sec){
+  const sr=c.sampleRate,n=Math.floor(sr*sec),f=2048,b=c.createBuffer(1,n,sr),d=b.getChannelData(0);
+  let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0,l=0;
+  for(let i=0;i<n;i++){const w=R()*2-1;
+   if(kind==='white')d[i]=w*.5;
+   else if(kind==='pink'){b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;b2=.969*b2+w*.153852;b3=.8665*b3+w*.3104856;b4=.55*b4+w*.5329522;b5=-.7616*b5-w*.016898;d[i]=(b0+b1+b2+b3+b4+b5+b6+w*.5362)*.11;b6=w*.115926}
+   else{l=(l+.02*w)/1.02;d[i]=l*3.5}}
+  for(let i=0;i<f;i++){const a=i/f;d[i]=d[i]*a+d[n-f+i]*(1-a)} // ループ継ぎ目のクロスフェード
+  return{b,end:(n-f)/sr}}
+ ['white','pink','brown'].forEach(k=>N[k]=noiseBuf(k,6));
+ function src(kind,t=0){const s=c.createBufferSource(),z=N[kind];s.buffer=z.b;s.loop=true;s.loopEnd=z.end;s.start(t,R()*z.end*.95);return s}
+ function st(kind,t=0){const m=c.createChannelMerger(2),a=src(kind,t),b=src(kind,t);a.connect(m,0,0);b.connect(m,0,1);m.halt=x=>{a.stop(x);b.stop(x)};return m}
+ function mk(sec,fn){const sr=c.sampleRate,n=Math.ceil(sr*sec),b=c.createBuffer(1,n,sr),d=b.getChannelData(0);let pk=0;
+  for(let i=0;i<n;i++){d[i]=fn(i/sr);pk=Math.max(pk,Math.abs(d[i]))}if(pk>0)for(let i=0;i<n;i++)d[i]/=pk;
+  const fo=Math.min(64,n>>2);for(let i=0;i<fo;i++)d[n-1-i]*=i/fo;return b}
+ function shot(b,t,gain,dest,rate=1,pan=rr(-.85,.85)){const s=c.createBufferSource();s.buffer=b;s.playbackRate.value=rate;const p=c.createStereoPanner();p.pan.value=pan;chain(s,G(gain),p,dest);s.start(t)}
+ function poi(o,rate,t0,t1,fn){if(rate<=0){o.h=t1;return}const s=Math.max(t0,o.h||0);
+  if(o.r!==rate||!(o.nt>=s)){o.nt=s-Math.log(1-R())/rate;o.r=rate}
+  while(o.nt<t1){fn(o.nt);o.nt-=Math.log(1-R())/rate}o.h=t1}
+ function room(sec,tau){ // 小部屋の響き（初期反射＋短い残響、高域は早く減衰）
+  const sr=c.sampleRate,n=Math.floor(sr*sec),b=c.createBuffer(2,n,sr);
+  for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);let lp=0;
+   for(let i=0;i<n;i++){const t=i/sr,k=Math.exp(-t/.03);lp+=((R()*2-1)-lp)*(.08+.5*k);d[i]=lp*Math.exp(-t/tau)*.6}
+   for(let j=0;j<7;j++){const i=Math.floor(sr*rr(.004,.03));d[i]+=rr(.25,.6)*(R()<.5?-1:1)}}
+  return b}
+ // 音程のない短いノイズの破裂（減衰の時定数 0.8〜80ms を 20 段階 × 3 種類）。粒の音はこれをフィルターで削って作る
+ const BT=[...Array(20)].map((_,i)=>.0008*Math.pow(100,i/19)),BU=BT.map(tau=>[0,1,2].map(()=>mk(Math.min(.5,tau*7+.001),t=>(R()*2-1)*Math.exp(-t/tau)*Math.min(1,t/.0002))));
+ function burst(t,type,f,Q,tau,gain,pan,dest){
+  const i=Math.max(0,Math.min(19,Math.round(19*Math.log(tau/.0008)/Math.log(100)))),s=c.createBufferSource(),x=c.createBiquadFilter(),p=c.createStereoPanner();
+  s.buffer=pick(BU[i]);s.playbackRate.value=rr(.9,1.1);x.type=type;x.frequency.value=Math.min(f,c.sampleRate*.45);x.Q.value=Q;p.pan.value=pan;
+  chain(s,x,G(gain*Math.sqrt(.002/BT[i])),p,dest);s.start(t)} // 長い破裂ほどエネルギーが大きいので、そろえる
+ // 出力 out（ゲイン K）→ dest。残響へ送る send はミキサー側にあるので、ここでは接続しない
+ function layer(K,dest){const o={K};o.out=G(K);o.bus=G(1);o.bus.connect(o.out);o.out.connect(dest);o.send=G(0);return o}
+
+ const MAKE={
+  wave(dest){const o=layer(1.1,dest),lim=c.createDynamicsCompressor();
+   o.bus.disconnect();o.bus.connect(lim);lim.connect(o.out);lim.threshold.value=-15;lim.knee.value=6;lim.ratio.value=8;lim.attack.value=.002;lim.release.value=.2;
+   // 途切れない「遠くの波」: 低すぎる音と高すぎる音を落としたノイズ。左右は半分ほど共通
+   const fg=G(0),fh=F('highpass',160,.5),fl=F('highshelf',1800);fl.gain.value=-11;chain(st('pink'),fh,fl,fg,o.bus);src('pink').connect(fh);
+   const rg=G(0);chain(src('brown'),F('lowpass',160),rg,o.bus);
+   // 大きな波が重なった瞬間に音割れしないよう、強い音だけなめらかに抑える（ふだんの音量では素通し）
+   let lt=null,x1=0,x2=0,cl=[]; // cl: 泡・小石・しぶきなど、粒の群れ
+   o.set=p=>{rg.gain.setTargetAtTime(.03+.16*p.size*p.size,c.currentTime,.5)};
+   o.tick=(t0,t1,p)=>{const dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;
+    x1+=-x1/5*dt+Math.sqrt(2*dt/5)*gauss();x2+=-x2/40*dt+Math.sqrt(2*dt/40)*gauss();
+    fg.gain.setTargetAtTime((.022+.085*p.size)*Math.pow(10,2.5*x1/20),t0,.4);fl.frequency.setTargetAtTime(1300+1500*p.size,t0,1);
+    if(!(o.nx>=t0))o.nx=t0+rr(0,.8);
+    while(o.nx<t1){wave(o.nx,p,Math.pow(10,Math.min(2.5,3*x2+rr(-4,1.5))/20),rr(-.35,.35),1);o.nx+=p.period*(p.shore==='岩場'?rr(.4,1.3):rr(.6,1.35))} // 主役の波。大きい波が続く時間帯がある（x2）
+    if(!(o.ny>=t0))o.ny=t0+rr(1,4);
+    while(o.ny<t1){wave(o.ny,p,rr(.2,.42),(R()<.5?-1:1)*rr(.4,.7),.55);o.ny+=p.period*rr(.4,1)} // 脇で崩れる小さな波
+    cl=cl.filter(k=>k.b>t0);cl.forEach(k=>{const e=Math.min(t1,k.b);if(e>k.a)poi(k,k.rate,Math.max(t0,k.a),e,u=>{const q=(u-k.a)/(k.b-k.a);if(R()<k.env(q))k.fn(u,q)})})};
+   // 泡の半径（mm）: 砕波の泡の分布（1.5mm 未満は r^-3/2、それ以上は r^-10/3）。音の高さは半径に反比例（ミンナルトの式）
+   function bubble(t,g,pan,lo=.35,hi=5){let r,n=0;do{r=lo*Math.pow(hi/lo,R())}while(++n<20&&R()>(r<1.5?Math.pow(r/lo,-.5):Math.pow(1.5/lo,-.5)*Math.pow(r/1.5,-7/3)));
+    burst(t,'bandpass',Math.min(14000,3260/r),2.2,.0012+.0025*r,g*Math.pow(r,.6),pan,o.bus)}
+   function wave(t,p,k,pan,bright){
+    const rock=p.shore==='岩場',peb=p.shore==='小石の浜',z=p.size,A=(.12+.75*z)*k,up=rock?rr(.8,1.8):rr(1.6,3)*(.7+.5*z),W=rr(1.1,2)*(.6+.8*z)*(rock?.6:1);
+    const dir=R()<.5?-1:1,run=rr(.5,1.6)*(rock?.4:1); // 岸沿いに砕けていく向きと時間
+    [-1,0,1].forEach((d,i)=>{const s0=t+(d*dir+1)/2*run,cr=s0+up,a=A*rr(.6,1)*(d?.75:1),hi=bright*(1.1-.7*z),pn=c.createStereoPanner(),end=cr+W+9;pn.pan.value=Math.max(-.95,Math.min(.95,pan+d*.7));pn.connect(o.bus);
+     const n=src('pink',s0),f=F('lowpass',500,.4),g=G(0);chain(n,F('highpass',rock?90:170,.5),f,g,pn);
+     g.gain.setValueAtTime(.0001,s0);g.gain.exponentialRampToValueAtTime(.22*a,s0+up*.55);g.gain.exponentialRampToValueAtTime(a,cr);g.gain.setTargetAtTime(.4*a,cr+.15,rock?.35:.7);g.gain.setTargetAtTime(0,cr+W,1.1+.6*z);
+     const top=(1500+3800*Math.min(1,.4+a))*bright*(1.15-.65*z);f.frequency.setValueAtTime(450,s0);f.frequency.exponentialRampToValueAtTime(900+500*z,s0+up*.7);f.frequency.exponentialRampToValueAtTime(top,cr+.1);f.frequency.setTargetAtTime(top*.45,cr+.5,1.4);
+     const w=src('white',s0),h=F('bandpass',rr(4200,6000)*(.6+.4*bright),.35),wg=G(0);chain(w,h,wg,pn); // 駆け上がる水の「シャー」と、引き波の「スー」
+     wg.gain.setValueAtTime(0,cr-.35);wg.gain.linearRampToValueAtTime(.2*a*hi,cr+.25);wg.gain.setTargetAtTime(.06*a*hi,cr+.4,.8);
+     if(!rock){wg.gain.setTargetAtTime((peb?.13:.09)*a*hi,cr+W+.6,.5);}wg.gain.setTargetAtTime(0,cr+W+(rock?.3:2.2),.9);
+     n.stop(end);w.stop(end);
+     if(rock&&d===0&&z>.3){const m=src('brown',s0),mg=G(0);chain(m,F('lowpass',140+80*R(),.8),mg,pn);mg.gain.setValueAtTime(0,cr-.03);mg.gain.linearRampToValueAtTime(1.1*a*z,cr+.02);mg.gain.setTargetAtTime(0,cr+.06,.22);m.stop(cr+3)}}); // 岩に当たる「ドーン」
+    const c0=t+run/2+up,wide=()=>Math.max(-.95,Math.min(.95,pan+rr(-.7,.7)));
+    if(bright===1)cl.push({a:c0,b:c0+W+3,rate:60+110*z,env:q=>Math.min(1,q*8)*Math.pow(1-q,1.6),fn:u=>bubble(u,.05*A*rr(.3,1),wide())}); // 泡がはじける「シュワシュワ」
+    if(z<.3&&bright===1)cl.push({a:c0-.3,b:c0+1.4,rate:9,env:q=>1-q,fn:u=>burst(u,'bandpass',rr(350,1100),4,rr(.012,.03),.35*A*rr(.2,1),wide(),o.bus)}); // 凪の「ちゃぷ」
+    if(peb)cl.push({a:c0+W*.7,b:c0+W+3.4,rate:90+150*z,env:q=>Math.pow(Math.sin(Math.PI*Math.min(1,q*1.05)),1.3), // 引き波で小石がぶつかる音。小さい石ほど高い音
+     fn:u=>{const d=rr(.6,3.2);burst(u,'bandpass',7500/Math.sqrt(d)/d*rr(.8,1.25)+900,2.2,.0009+.0011*d,.5*A*Math.pow(R(),2.2)*Math.sqrt(d),wide(),o.bus)}});
+    if(rock){cl.push({a:c0+.1,b:c0+1.9,rate:50+90*z,env:q=>Math.pow(1-q,1.5),fn:u=>burst(u,'bandpass',rr(1200,5500),.9,rr(.002,.008),.17*A*Math.pow(R(),2),wide(),o.bus)}); // しぶきが落ちる音
+     cl.push({a:c0+1.2,b:c0+5,rate:9,env:q=>1-q*.7,fn:u=>burst(u,'bandpass',rr(260,850),5,rr(.015,.04),.2*A*Math.pow(R(),1.5),wide(),o.bus)})}} // すき間の「ゴボゴボ」
+   return o},
+
+  wind(dest){const o=layer(.9,dest);
+   // まず風速 U(t) を作り、左・中央・右の3か所を時間差で通り過ぎさせる。それぞれの場所で、風速に応じた音を鳴らす
+   const lg=G(0);chain(src('brown'),F('lowpass',110),lg,o.bus); // 風圧の低い音
+   const PT=[-.7,0,.7].map(x=>{const pn=c.createStereoPanner();pn.pan.value=x;pn.connect(o.bus);
+    const b=F('bandpass',500,.6),bg=G(0);chain(src('pink'),b,bg,pn); // 風が枝葉や壁を抜ける「ゴー」「ザー」
+    const h=F('bandpass',5200,.45),hg=G(0);chain(src('white'),h,F('lowpass',8500,.5),hg,pn); // 葉先・草の擦れる「サー」
+    return{x,b,bg,h,hg,c:{}}});
+   // 家の外: すき間風の笛。細い帯域のノイズなので、純粋な音程にはならない
+   const WH=[[430,-.35],[690,.4]].map(([f,x])=>{const b1=F('bandpass',f,22),b2=F('bandpass',f,22),g=G(0),pn=c.createStereoPanner();pn.pan.value=x;chain(src('white'),b1,b2,g,pn,o.bus);return{f,b1,b2,g,x:0}});
+   const ou=[[.7,.35],[3.5,.85],[12,.4]].map(([tau,w])=>({tau,w,x:0}));let lt=null,hist=[],dir=1,flip=0;
+   o.tick=(t0,t1,p)=>{const dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;const W=WIND[p.place]||WIND['松林'],z=p.level,tn=p.tone??1; // gust: 突風の強さ、tone: 音の高さ（どちらも 1 が標準）
+    let v=0;ou.forEach(u=>{u.x+=-u.x/u.tau*dt+Math.sqrt(2*dt/u.tau)*gauss();v+=u.w*u.x}); // 速い乱れ・突風・ゆっくりした強弱（標準偏差およそ1）
+    const rel=p.steady?1:Math.max(.35,Math.min(1.65,Math.exp(.23*(p.gust??1)*v)));hist.push([t0,rel]);while(hist.length>2&&hist[1][0]<t0-4)hist.shift();
+    if(t0>flip){dir=R()<.5?-1:1;flip=t0+rr(15,40)}
+    const at=d=>{const q=t0-d;for(let i=hist.length-1;i>=0;i--)if(hist[i][0]<=q)return hist[i][1];return hist[0][1]};
+    lg.gain.setTargetAtTime(lerpAt(W.low,z)*Math.pow(rel,1.8),t0,.15);
+    PT.forEach(k=>{const r=at((k.x*dir+.7)*1.1),U=p.U*r,e=Math.pow(r,2.3); // 音の強さは風速のおよそ 2.3 乗（振幅）
+     k.b.frequency.setTargetAtTime(W.fc(U)*tn,t0,.2);k.bg.gain.setTargetAtTime(lerpAt(W.body,z)*e,t0,.12);
+     k.h.frequency.setTargetAtTime(Math.min(12000,W.hf*tn*Math.pow(r,.25)),t0,.2);k.hg.gain.setTargetAtTime(lerpAt(W.hiss,z)*e*Math.pow(r,.6),t0,.12);
+     if(W.rate)poi(k.c,Math.min(45,W.rate*U*r),t0,t1,u=>burst(u,'bandpass',rr(2200,8500),1,rr(.0008,.004),lerpAt(W.grain,z)*e*Math.pow(R(),2),k.x+rr(-.25,.25),o.bus))});
+    WH.forEach((w,i)=>{const r=at(i*.6);w.x+=-w.x/2*dt+Math.sqrt(dt)*gauss();const f=w.f*tn*Math.pow(r,.7)*Math.pow(p.U/5,.25)*(1+.02*w.x);
+     [w.b1,w.b2].forEach(b=>b.frequency.setTargetAtTime(f,t0,.15));w.g.gain.setTargetAtTime(W.wh?lerpAt(W.wh,z)*Math.pow(Math.max(0,r-(i?.95:.75)),1.4):0,t0,.18)})};
+   return o},
+
+  rain(dest){const o=layer(.9,dest);
+   const tl=F('lowpass',900,.5),tg=G(0);chain(tl,tg,o.bus); // 遠雷。雨のうねりや音色補正は通さない
+   // 構成: 雨粒（1粒ずつ）＋「サー」（無数の細かい粒の重なり）＋低い「ゴー」→ うねり（flu）→ 場所ごとの音色補正（EQ）→ 出力
+   const flu=G(1),eqIn=G(1),eq=EQF.map((f,i)=>{const x=c.createBiquadFilter();x.type=i===0?'lowshelf':i===EQF.length-1?'highshelf':'peaking';x.frequency.value=f;x.Q.value=1.2;x.gain.value=0;return x});
+   chain(flu,eqIn,...eq,o.bus);
+   const sl=F('lowpass',7000,.5),sg=G(0);chain(st('white'),F('highpass',500,.5),sl,sg,flu); // 左右で独立した「サー」
+   const pg=G(0);chain(st('pink'),F('lowpass',1400,.5),pg,flu);
+   const rg=G(0),rgf=G(1);chain(src('brown'),F('lowpass',220,.6),rg,rgf,flu); // 低い「ゴー」は1つの音源を左右共通に（低音は左右でそろう）
+   const sp=q=>Object.assign({bed:1,pink:1,lp:1,rate:1,drops:1,rumble:1,flu:2},RAIN[q.surface]);
+   o.set=p=>{const t=c.currentTime,a=p.amount,q=sp(p);tg.gain.setTargetAtTime((p.thunder||0)/.9,t,.3);tl.frequency.setTargetAtTime(p.surface==='葉っぱ'||p.surface==='テント'?900:260,t,.3); // 屋内では壁と屋根が高い音をさえぎる
+    sg.gain.setTargetAtTime(1.1*Math.pow(a,1.3)*q.bed,t,.4);pg.gain.setTargetAtTime(.8*a*(.3+p.drop)*q.bed*q.pink,t,.4);
+    sl.frequency.setTargetAtTime((9000-4500*p.drop)*q.lp,t,.4);rg.gain.setTargetAtTime(.9*a*q.rumble*(p.thunder?.2:1),t,.4); // 遠雷があるときは、埋もれないよう鳴りっぱなしの「ゴー」を下げる
+    
+    const e=EQ[p.surface]||[];eq.forEach((x,i)=>x.gain.setTargetAtTime(e[i]||0,t,.4))};
+   // うねり: 時定数の違う2つのゆらぎ（オルンシュタイン＝ウーレンベック過程）を足して、雨脚の強弱を作る
+   const ou=[{tau:4,x:0},{tau:15,x:0},{tau:6,x:0}];let lt=null;
+   o.tick=(t0,t1,p)=>{if(p.thunder)roll(t0);const q=sp(p),dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;
+    ou.forEach(u=>{u.x+=-u.x/u.tau*dt+Math.sqrt(2*dt/u.tau)*gauss()});
+    const m=q.flu*(.6*ou[0].x+.8*ou[1].x),k=Math.pow(10,m/20);
+    flu.gain.setTargetAtTime(k,t0,.3);rgf.gain.setTargetAtTime(Math.pow(10,1.6*ou[2].x/20),t0,.5);
+    const Rmm=2*Math.pow(20,(p.amount-.25)/.75); // 雨量 mm/h（小雨 2 〜 豪雨 40）
+    poi(o,(3+160*Math.pow(p.amount,1.5))*q.rate*Math.sqrt(k),t0,t1,t=>drop(t,Rmm,p.surface,q.drops))};
+   let tn=null; // 次に雷が鳴る時刻
+   function roll(t0){if(tn===null||t0>tn+90)tn=t0+rr(3,9);if(t0<tn)return;
+    const w=thunder(),b=c.createBuffer(2,w.n,TSR),s=c.createBufferSource();w.D.forEach((d,i)=>b.copyToChannel(d,i));s.buffer=b;
+    chain(s,G(rr(.65,1.15)*Math.pow(5/w.km,.5)),tl);s.start(t0+.05);tn=t0+w.n/TSR*.7+rr(8,28)}
+   function drop(t,Rmm,surface,dg){
+    // 雨粒の直径 D（mm）: Marshall–Palmer 分布 N(D)∝exp(-ΛD)、Λ=4.1·R^-0.21 から 0.5〜5.5mm の範囲で選ぶ
+    const L=4.1*Math.pow(Rmm,-.21),D=.5-Math.log(1-R()*(1-Math.exp(-L*5)))/L;
+    // 当たる強さ: 運動エネルギー ∝ D^3·v^2 の平方根。終端速度 v は Atlas ほか（1973）の近似式
+    const v=9.65-10.3*Math.exp(-.6*D),amp=Math.min(1.8,Math.pow(D/2,1.5)*v/6.55); // まれな大粒だけが飛び出さないよう上限を置く
+    // 聞く人からの距離: 1〜5m の範囲に一様に落ちるとして、音量は距離に反比例
+    const r=Math.sqrt(1+R()*24),near=1/r,pan=rr(-.9,.9),sz=2/D;
+    (DROP[surface]||DROP['葉っぱ']).forEach(cp=>{const f=(typeof cp.f==='function'?cp.f(sz):cp.f)*rr(.8,1.25);
+     burst(t,cp.type,f,cp.Q,cp.tau*rr(.7,1.4),dg*amp*near*cp.g*rr(.6,1),pan,eqIn)})}
+   return o},
+
+  bug(dest){const o=layer(1,dest);o.ins=[];
+   // 1匹ずつ、種ごとの鳴き方（音程・倍音・パルスの間隔・節の形）で鳴かせる。数値の出典は README の参考資料
+   const wet=G(.12),cv=c.createConvolver();cv.buffer=room(1.2,.28);o.bus.connect(cv);chain(cv,wet,o.out); // 草むら・林の響き
+   const air=G(.012);chain(st('pink'),F('lowpass',1500,.4),air,o.bus); // 夜の空気のかすかな「サー」
+   const wv=h=>c.createPeriodicWave(new Float32Array(h.length+1),Float32Array.from([0,...h]),{disableNormalization:true});
+   const VO={ // f: 基本の音程（Hz）、h: 倍音の強さ、am: 翅の動きによる細かな震え [回/秒, 深さ]
+    'スズムシ':{f:5000,h:[1,.3,.04],am:[20,.35]},'エンマコオロギ':{f:3000,h:[1,.22,.07]},'カンタン':{f:3000,h:[1,.12,.03],lv:.45},
+    'ウマオイ':{noise:11500,lv:.5},'ヒグラシ':{f:2326,h:[.3,1,.35,.25]}};
+   function mkBug(sp,i){const V=VO[sp],env=G(0),am=G(1),lp=F('lowpass',14000,.5),pn=c.createStereoPanner(),r=i===0?rr(1,1.4):i===1?rr(1.6,2.4):Math.sqrt(6+R()*30),lv=G(.5*(V.lv||1)/r),ends=[]; // r: 距離。1匹は近く、ほかは遠く（最大6m。遠いほど小さく、高い音が草に吸われる）
+    lp.frequency.value=16000/Math.pow(r,.45);pn.pan.value=rr(-.9,.9);let osc=null;const f=(V.f||0)*rr(.96,1.04);
+    if(V.noise){const n=src('white'),bz=c.createOscillator(),bd=G(.45);bz.type='sawtooth';bz.frequency.value=rr(70,90);chain(bz,bd);bd.connect(am.gain);am.gain.value=.55;bz.start();
+     chain(n,F('bandpass',V.noise*rr(.95,1.05),2.2),am,env);ends.push(n,bz)}
+    else{osc=c.createOscillator();osc.setPeriodicWave(wv(V.h));osc.frequency.value=f;osc.start();chain(osc,am,env);
+     const jn=src('white'),jf=F('lowpass',150,.5),jm=G(f*.2),ja=G(4);chain(jn,jf,jm);jm.connect(osc.frequency);jf.connect(ja);ja.connect(am.gain);ends.push(osc,jn); // 翅の歯が擦れるむら（音程 約0.5%、強さ 約1割の不規則な揺れ）
+     if(V.am){const l=c.createOscillator(),d=G(V.am[1]);l.frequency.value=V.am[0]*rr(.92,1.08);am.gain.value=1-V.am[1];chain(l,d);d.connect(am.gain);l.start();ends.push(l)}}
+    chain(env,lp,pn,lv,o.bus);
+    return{sp,env:env.gain,osc,f,left:0,sp0:rr(.93,1.07),nx:0,stop(){const t=c.currentTime;env.gain.cancelScheduledValues(t);env.gain.setTargetAtTime(0,t,.02);ends.forEach(x=>x.stop(t+.3))}}}
+   const pulse=(e,t,a,len,floor=0,at=.004,rel=.01)=>{e.setTargetAtTime(a,t,at);e.setTargetAtTime(floor,t+len,rel)};
+   // 1節ぶんを予約し、次の節までの秒数を返す
+   const SONG={
+    'スズムシ'(b,t,u){const e=b.env; // 「リーーン」: 約1.25秒ごとに鋭く立ち上がって減衰し、間も小さく鳴り続ける
+     if(b.left<=0){b.left=Math.floor(rr(5,14));e.setTargetAtTime(.16,t,.12);return rr(.6,1)*u}
+     const T=1.25*u*rr(.94,1.06),A=rr(.8,1);b.osc.frequency.setTargetAtTime(b.f*rr(.997,1.003),t,.05);
+     e.setTargetAtTime(A,t,.008);e.setTargetAtTime(.2,t+.05,.2);e.setTargetAtTime(.3,t+T-.3*u,.12);
+     if(--b.left<=0){e.setTargetAtTime(0,t+T*.8,.12);return T+rr(1.5,6)}return T},
+    'エンマコオロギ'(b,t,u){const e=b.env,n=Math.floor(rr(8,13)),P=.112*u,m=Math.floor(rr(14,48)),Q=.07*u; // だんだん強くなる「コロコロ」のあと、小さく続く「リー」
+     for(let j=0;j<n;j++){const s=t+j*P*rr(.98,1.02),a=Math.pow((j+1)/n,1.4)*rr(.88,1);b.osc.frequency.setValueAtTime(b.f*1.012,s);b.osc.frequency.linearRampToValueAtTime(b.f*.985,s+P*.6);pulse(e,s,a,P*.42,0,.007,.012)}
+     const t2=t+n*P;for(let j=0;j<m;j++)pulse(e,t2+j*Q,.14*rr(.85,1.1)*(1-.4*j/m),Q*.4,.02,.006,.01);
+     e.setTargetAtTime(0,t2+m*Q,.02);return n*P+m*Q+(R()<.25?rr(2,6):rr(.25,1.2))},
+    'カンタン'(b,t,u){const e=b.env,n=20; // 「ルルルル」: 約0.053秒間隔の連続音。長く続けてから休む
+     if(b.left<=0){b.left=Math.floor(rr(8,25));b.g=0}
+     for(let j=0;j<n;j++){b.g+=((b.left>1?1:0)-b.g)*.08;pulse(e,t+j*.053*u,b.g*rr(.8,1),.026*u,b.g*.12,.004,.007)}
+     b.left--;if(b.left<=0){e.setTargetAtTime(0,t+n*.053*u,.02);return n*.053*u+rr(2,7)}return n*.053*u},
+    'ウマオイ'(b,t,u){const e=b.env,T=.85*u; // 「スィーッ」「チョン」: ふくらんで急に止み、短く1つ打つ
+     if(b.left<=0)b.left=Math.floor(rr(5,12));
+     e.setTargetAtTime(.9,t,.003);e.setTargetAtTime(.03,t+.02,.008);e.setTargetAtTime(.12,t+.09*u,.05);e.setTargetAtTime(1,t+.22*u,.13);e.setTargetAtTime(0,t+.6*u,.008);
+     return --b.left<=0?T+rr(3,9):T},
+    'ヒグラシ'(b,t,u){const e=b.env,q=b.osc.frequency,D=rr(3.8,5.5)*u,f0=b.f; // 「カナカナカナ…」: 音程が約1割下がり、間隔が 0.08→0.13秒に延び、弱まっていく
+     let s=0,j=0;while(s<D){const x=s/D,P=(.08+.05*x)*u,f=f0*(1-.09*x),a=Math.min(1,.12+.2*j)*Math.pow(10,-14*x*x/20)*rr(.88,1);
+      q.setValueAtTime(f*.965,t+s);q.linearRampToValueAtTime(f,t+s+.016);pulse(e,t+s,a,P*.42,a*.18,.005,.012);s+=P*rr(.97,1.03);j++}
+     e.setTargetAtTime(0,t+s,.08);return s+rr(2.5,9)}};
+   const CAST={'混合':['エンマコオロギ','スズムシ','カンタン','エンマコオロギ','ウマオイ','スズムシ']};
+   o.set=p=>{if(o.kind!==p.kind){o.ins.forEach(b=>b.stop());o.ins=[];o.kind=p.kind}
+    const cast=CAST[p.kind]||[p.kind];
+    while(o.ins.length<p.count)o.ins.push(mkBug(cast[o.ins.length%cast.length],o.ins.length));
+    while(o.ins.length>p.count)o.ins.pop().stop();
+    wet.gain.setTargetAtTime(p.kind==='ヒグラシ'?.4:.12,c.currentTime,.2)};
+   o.tick=(t0,t1,p)=>{o.ins.forEach((b,i)=>{if(!(b.nx>=t0))b.nx=t0+(i?rr(.2,4):rr(0,.4));while(b.nx<t1)b.nx+=SONG[b.sp](b,b.nx,b.sp0/p.tempo)})};
+   return o},
+
+  fire(dest){const o=layer(1,dest);
+   // 炎: 1か所で燃えるので左右共通の音源にする。低い「ゴー」、炎のはためき（lb）、ごく小さな「サー」
+   const rg=G(0),puff=G(1);chain(src('brown'),F('lowpass',150,.6),F('lowpass',220,.6),rg,puff,o.bus);
+   const lb=F('bandpass',500,.9),lgn=G(0);chain(src('pink'),lb,lgn,o.bus);
+   const hg=G(0);chain(st('white'),F('bandpass',5500,.4),hg,o.bus);
+   // 暖炉: 炉と部屋の短い響き（rv）と、煙突へ吸い込まれる低い「ゴー」（dg）。屋外では 0
+   const rv=c.createConvolver(),rvg=G(0);rv.buffer=room(.7,.12);o.bus.connect(rv);rv.connect(rvg);rvg.connect(o.out);
+   const db=F('bandpass',130,.8),dg=G(0);chain(src('pink'),db,dg,o.bus);
+   const CB=G(1),cl=F('highshelf',5000);// 大きくはぜた瞬間に音割れしないよう、強い音だけなめらかに抑える
+   const ws=c.createWaveShaper();ws.curve=Float32Array.from({length:1025},(_,i)=>1.5*Math.tanh((i-512)/512*3/1.5));ws.oversample='2x';chain(CB,G(1/3),ws,cl,o.bus);
+   o.set=p=>{const t=c.currentTime,fp=p.place==='暖炉';rvg.gain.setTargetAtTime(fp?.8:0,t,.3);cl.gain.setTargetAtTime(fp?-6:0,t,.3);if(!fp)dg.gain.setTargetAtTime(0,t,.3)};
+   o.c={};let ph=0,lt=null,x1=0,x2=0,fl=.5;
+   o.tick=(t0,t1,p)=>{const dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;
+    x1+=-x1/3*dt+Math.sqrt(2*dt/3)*gauss();x2+=-x2/7*dt+Math.sqrt(2*dt/7)*gauss(); // 火勢と、はぜやすさのゆっくりした変化
+    // 炎の揺れ（パフィング）: 速さ f≈1.5/√D（D は火の直径 m。小さな火 0.3 〜 大きな火 1.2）。周期は少しずつ乱れる
+    const D=.3*Math.pow(4,(p.power-.3)/.55),f=1.5/Math.sqrt(D);ph+=2*Math.PI*f*dt*(1+.35*x1);
+    puff.gain.setTargetAtTime(Math.pow(10,(2.2*Math.sin(ph)+1.2*x1)/20),t0,.05);
+    fl+=(R()-fl)*.35;lgn.gain.setTargetAtTime(p.power*(.1+.45*fl*fl)*Math.pow(10,(2.5*Math.sin(ph)+1.5*x1)/20),t0,.04);lb.frequency.setTargetAtTime(300+500*fl,t0,.08);
+    rg.gain.setTargetAtTime(.35+1.2*p.power,t0,.3);hg.gain.setTargetAtTime(.014+.03*p.power,t0,.3);
+    if(p.place==='暖炉'){dg.gain.setTargetAtTime((.2+.4*p.power)*Math.pow(10,x1/20),t0,.5);db.frequency.setTargetAtTime(rr(110,160),t0,.6)}
+    poi(o.c,60*p.crackle*p.crackle*(.6+.7*p.power)*Math.exp(.35*x2),t0,t1,s=>crackle(s,p))};
+   function crackle(t,p){
+    // 強さ: べき乗則 p(A)∝A^-2（弱い音が多く、強い音がまれに出る）。最も弱い音の 1〜80 倍ほど
+    const top=35+80*p.pop,A=Math.min(top,1/(1-R())),g=.06*A,pan=rr(-.35,.35),big=A>12;
+    burst(t,'bandpass',rr(5500,11000),.45,rr(.0008,.0022),g*1.6,pan,CB); // 「パチッ」: 1〜2ms の広い帯域の破裂
+    if(A>4)burst(t,'lowpass',rr(700,1800),.7,rr(.002,.005),g*.5,pan,CB); // 強いほど木の胴鳴りが付く
+    if(big){burst(t+.001,'bandpass',rr(4000,6500),.7,rr(.03,.06),g*rr(.2,.75),pan,CB); // 「ジュッ」: 蒸気が噴き出す余韻
+     const k=Math.floor(rr(1,6));for(let j=0;j<k;j++)burst(t+rr(.008,.18),'bandpass',rr(5500,11000),.45,rr(.0008,.002),g*Math.pow(rr(.08,.6),1.5),pan+rr(-.1,.1),CB)}} // 続けてはぜる小さな音
+   return o},
+
+  brook(dest){const o=layer(.9,dest);
+   // 構成: 無数の泡が重なった「流れ」（高さの帯ごとのループ）＋ 近くの泡（1粒ずつ）＋ 石の間の「コポコポ」（同じ場所から続けて出る泡）＋ 低い「ゴー」
+   const W0=waterBands(c.sampleRate),mix=G(1),pk=F('peaking',800,1.6),sh=F('highshelf',4500),live=G(1);pk.gain.value=5;
+   // 左右の広がり: 1 でそのまま、0 で中央に集まる
+   const sp=c.createChannelSplitter(2),mg=c.createChannelMerger(2),wa=[G(1),G(1)],wb=[G(0),G(0)];
+   chain(mix,pk,sh,sp);live.connect(sh);[0,1].forEach(i=>{sp.connect(wa[i],i);wa[i].connect(mg,0,i);sp.connect(wb[i],i);wb[i].connect(mg,0,1-i)});mg.connect(o.bus);
+   const BD=W0.map(d=>{const b=c.createBuffer(2,d.n,c.sampleRate);b.copyToChannel(d.L,0);b.copyToChannel(d.R,1);
+    const s=c.createBufferSource(),g=G(0);s.buffer=b;s.loop=true;s.start(0,R()*b.duration*.95);chain(s,g,mix);return{g,x:0}});
+   const rg=G(0),rf=F('lowpass',200,.5);chain(src('brown'),rf,rg,o.bus); // 水の落ちる低い「ゴー」。左右共通
+   // 1粒の泡: 高さ 20 段階 × 減衰の長さ 3 種類（約 2.5・4・6 周期）
+   const FQ=[...Array(20)].map((_,i)=>260*Math.pow(30,i/19)),CH=FQ.map(f=>[2.5,4,6].map(q=>mk(6*q/f,t=>chirp(f,q,.1,t))));
+   function bub(t,f,qi,g,pan){const i=Math.max(0,Math.min(19,Math.round(19*Math.log(f/260)/Math.log(30))));shot(CH[i][qi],t,g,live,Math.max(.8,Math.min(1.25,f/FQ[i])),pan)}
+   const near=()=>.12/(R()+.12); // 大きさの分布: 小さい音ほど多く、まれに大きい（1/x）
+   const SP=[-.6,-.1,.35,.75].map(x=>({x:x+rr(-.15,.15),f:rr(380,800),until:0,next:0})); // 石の間の決まった場所
+   let lt=null,y=0;
+   o.set=p=>{const t=c.currentTime,B=brookAt(p.level,p.pitch??1),far=+p.far;sh.gain.setTargetAtTime(-3*far,t,.4);
+    [0,1].forEach(i=>{const w=1-.55*far;wa[i].gain.setTargetAtTime((1+w)/2,t,.4);wb[i].gain.setTargetAtTime((1-w)/2,t,.4)});
+    live.gain.setTargetAtTime(1-.55*far,t,.4);rf.frequency.setTargetAtTime(B.lf,t,.4);rg.gain.setTargetAtTime(B.low,t,.4)};
+   o.tick=(t0,t1,p)=>{const B=brookAt(p.level,p.pitch??1),far=+p.far,dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;
+    y+=-y/1.2*dt+Math.sqrt(2*dt/1.2)*gauss();pk.frequency.setTargetAtTime(B.pk*Math.pow(2,.38*Math.max(-2,Math.min(2,y))),t0,.15); // こもりの高さがゆっくり動く
+    BD.forEach((d,i)=>{d.x+=-d.x/.9*dt+Math.sqrt(2*dt/.9)*gauss();d.g.gain.setTargetAtTime(Math.pow(10,(B.band[i]+B.flu*d.x)/20),t0,.12)});
+    poi(o,B.rate,t0,t1,t=>{const f=B.f*Math.pow(2,1.1*gauss());if(f<B.lo||f>9000)return;
+     bub(t,f,R()<B.long?1+(R()<.4):0,B.g*near()*Math.pow(700/f,.35),rr(-.9,.9))});
+    poi(live,B.sp,t0,t1,t=>burst(t,'bandpass',rr(2500,8000),.8,rr(.0012,.004),B.sg*.25/(R()+.25),rr(-.9,.9),live)); // しずくがはねる「ピチャ」
+    SP.forEach(q=>{if(!(q.idle>=0))q.idle=t0+rr(0,2)/B.glug;
+     if(t0>=q.idle&&t0>=q.until){q.until=t0+rr(.25,1.3);q.next=t0+rr(0,.05);q.f=B.gf*Math.pow(2,rr(-.6,.6));q.gap=1/rr(9,21);q.a=rr(.3,1);q.idle=q.until-Math.log(1-R())*1.6/B.glug}
+     while(q.next<Math.min(t1,q.until)){if(q.next>=t0){const f=Math.max(B.lo,q.f*Math.pow(2,.22*gauss()));bub(q.next,f,R()<.6?1:2,B.gg*q.a*rr(.35,1),q.x);
+        if(R()<.6)bub(q.next+rr(.004,.03),f*rr(1.6,3.5),0,B.gg*q.a*rr(.1,.4),q.x+rr(-.1,.1))} // 大きな泡がちぎれて出る小さな泡
+       q.f*=Math.pow(2,rr(-.07,.09));q.next+=q.gap*rr(.55,1.6)}})};
+   return o}
+ };
+ return{make:(type,dest)=>MAKE[type](dest)};
+}
+
+/* AI 版の条件（選択肢の番号）を、合成音のパラメータに置き換える。
+   合成音で表せない条件は近い設定で代用し、note() がその説明を返す（表せる条件なら空文字）。 */
+const MAP={
+ waves:{type:'wave',p:g=>({size:[.15,.45,.75,1][g.size],period:[7,9,8.5,7.5][g.size],shore:['砂浜','小石の浜','岩場'][g.shore]}),
+  note:()=>''},
+ wind:{type:'wind',p:g=>({steady:g.steady,U:[2.5,5,9,15][g.strength],level:g.strength,place:['松林','草原','家の外'][g.place]}),
+  note:()=>''},
+ rain:{type:'rain',p:g=>({amount:[.25,.5,.75,1][g.amount],drop:[.3,.45,.6,.75][g.amount],surface:['葉っぱ','トタン屋根','窓ガラス','テント'][g.surface],thunder:g.thunder?1/trim('rain',g):0}), // 雷の大きさは雨の強さによらず一定にするので、音量補正のぶんを先に打ち消す
+ 
+  note:()=>''},
+ insects:{type:'bug',p:g=>({kind:['スズムシ','エンマコオロギ','混合','ヒグラシ'][g.kind],count:g.kind===3?[2,6][g.density]:[3,10][g.density],tempo:1}),
+  note:()=>''},
+ fire:{type:'fire',p:g=>({power:[.3,.55,.85][g.size],crackle:[.25,.5,.85][g.crackle],pop:[.15,.3,.55][g.crackle],place:['屋外','暖炉'][g.place]}),
+  note:()=>''},
+ stream:{type:'brook',p:g=>({level:g.flow,far:g.perspective===1}),
+  note:()=>''}
+};
+// 雨の当たる場所ごとの設定。DROP は雨粒1つの音の成分（sz=2/直径mm。小さい粒ほど高い音）、
+// RAIN は「サー」の量（bed、中低域は pink）と明るさ（lp）、粒の数（rate）と大きさ（drops）、低い「ゴー」（rumble）、うねりの深さ（flu, dB）
+const WIND={ // 風の場所ごとの設定。配列は そよ風・風・強風・暴風。fc: 「ザー」の高さ（風速 U m/s から）
+ // 松林: 針葉（太さ 約1mm）の風切り音 f=0.2U/d。葉どうしの擦れる高い「サー」が重なる
+ '松林':{fc:U=>Math.min(200*U*.8,900+20*U),hf:5000,low:[.12,.5,.8,1.1],body:[.12,.5,.95,1.5],hiss:[.13,.14,.14,.14],rate:2.5,grain:[.03,.03,.03,.03]},
+ // 草原: さえぎる物がなく低い風圧が強い。乾いた葉の擦れる細かな粒が多い
+ '草原':{fc:U=>500+60*U,hf:4600,low:[.7,.9,1.1,1.3],body:[.4,.55,.85,1.2],hiss:[.18,.24,.32,.42],rate:6,grain:[.09,.1,.11,.12]},
+ // 家の外: 軒や壁を回り込む低い「ゴー」と、すき間風の笛
+ '家の外':{fc:U=>150+14*U,hf:2500,low:[.9,1.2,1.5,1.8],body:[.35,.6,.9,1.2],hiss:[.008,.012,.02,.03],rate:0,grain:[0,0,0,0],wh:[2.5,10,20,30]}};
+const DROP={
+ '葉っぱ':[{type:'bandpass',f:sz=>3000*Math.pow(sz,.7),Q:.8,tau:.002,g:1},{type:'bandpass',f:sz=>700*Math.pow(sz,.5),Q:1.2,tau:.006,g:.5}],
+ 'トタン屋根':[{type:'bandpass',f:()=>rr(1500,5500),Q:2.5,tau:.006,g:.9},{type:'lowpass',f:sz=>350*Math.pow(sz,.3),Q:1.5,tau:.03,g:1}],
+ '窓ガラス':[{type:'highpass',f:sz=>3500*Math.pow(sz,.5),Q:.7,tau:.0012,g:1},{type:'lowpass',f:300,Q:1,tau:.012,g:.35}],
+ 'テント':[{type:'lowpass',f:sz=>700*Math.pow(sz,.4),Q:1.2,tau:.01,g:1},{type:'bandpass',f:sz=>2500*Math.pow(sz,.5),Q:.8,tau:.0015,g:.5}]};
+const RAIN={'葉っぱ':{drops:1.4,pink:.5,flu:1.5},'トタン屋根':{bed:.35,drops:6,pink:.6,lp:.5,rate:.45,rumble:.12,flu:3},'窓ガラス':{bed:.5,lp:.6,drops:1.5,pink:.4,rate:.5},'テント':{bed:.9,drops:2,pink:.4,rumble:.5,rate:1.2}};
+// 場所ごとの音色補正（dB。63Hz〜16kHz のオクターブごと）。AI 素材との周波数分布の差を analysis/analyze.py で測って決める
+const EQF=[63,125,250,500,1000,2000,4000,8000,16000];
+const EQ={'葉っぱ':[2.4,-7.1,-12,-5.1,0.6,1.4,0,-2.6,8.1],
+ 'トタン屋根':[-12,-0.9,6,7.3,3.9,0.4,-1.8,0,-1.4],
+ '窓ガラス':[5.4,0,1.6,1.6,-5.6,-6.1,-3,0.7,-4.4],
+ 'テント':[6.2,-3.3,-7.7,-1.1,2.5,2.3,0,-0.7,8.4]};
+
+// 合成音の平均音量を AI 素材にそろえる補正。AI 素材は強さに関係なく平均 -20 dBFS にそろえてあるので、
+// 合成音も強さの選択肢ごとに測った平均音量（dBFS。calibrate.html で測定、ほかの条件は既定値）から -20 dBFS に合わせる。
+// 2つの条件で構成が大きく変わる音は、組み合わせの全部を測る: [行の条件, 列の条件, 平均音量 dBFS]
+const TABLE={stream:['flow','perspective',[[-29.6,-31.8],[-20.3,-21.6],[-16.3,-17.5],[-13,-14.3]]],
+ rain:['surface','amount',[[-29.2,-20.3,-16.8,-12.1],[-34.2,-26.7,-24.9,-21.5],[-25.5,-16.9,-15.4,-12.2],[-28.4,-19.2,-14.8,-13.2]]],
+ wind:['place','strength',[[-29.6,-21,-16.7,-13.7],[-18.9,-16.7,-14.5,-12.9],[-17.5,-14.7,-12.8,-11]]],
+ waves:['shore','size',[[-30,-24.6,-20.1,-18.5],[-30.2,-26.4,-20.5,-18.2],[-30.7,-23.2,-21.5,-18.5]]],
+ fire:['place','size',[[-17.3,-14.5,-11.8],[-16.9,-12.9,-10.6]]],
+ insects:['kind','density',[[-23.7,-22.6],[-27,-25.7],[-24.5,-24.1],[-22.1,-20.4]]]};
+const TARGET_DB=-20;
+const GUST_DB={wind:3}; // 風は突風の当たり方で平均音量が数 dB 変わるので、一定の風で測る（calibrate.html の steady）。突風で平均が上がるぶんをここで引く
+const level=(id,i,j)=>{const m=TABLE[id][2];return Math.pow(10,(TARGET_DB-(GUST_DB[id]||0)-lerpAt(m.map(r=>lerpAt(r,j)),i))/20)}; // 表の i 行 j 列（途中の値も可）の音量補正
+const trim=(id,g)=>level(id,g[TABLE[id][0]],g[TABLE[id][1]]);
+
+// 音割れ防止: 音量補正のあとに通す。0.6 まではそのまま通し、それを超えた山だけを 0.98 未満になめらかに丸める
+function limit(c){const pre=c.createGain(),sh=c.createWaveShaper(),n=4097;pre.gain.value=.2; // 波形整形の入力は ±1 までなので、5 倍までの山を受けられるよう縮めて渡す
+ sh.curve=Float32Array.from({length:n},(_,i)=>{const x=(i/(n-1)*2-1)*5,a=Math.abs(x);return a<=.6?x:Math.sign(x)*(.6+.38*Math.tanh((a-.6)/.38))});
+ pre.connect(sh);return{in:pre,out:sh}}
+
+// 再生中に呼ぶ。now から ahead 秒先まで、0.05 秒ずつ区切って発音を予約する。
+// 画面が裏に回るとブラウザがタイマーを 1 秒間隔ほどに間引くので、ahead を長くする。それでも区切りは変えず、風や火の揺れ方が変わらないようにする
+function pump(e,p,now,ahead){if(!(e.pt>=now))e.pt=now;while(e.pt<now+ahead){e.tick(e.pt,e.pt+.05,p);e.pt+=.05}}
+
+// OfflineAudioContext で T 秒を描画する。全部の発音を先に予約すると部品が数万個になって極端に遅いので、
+// 0.25 秒ごとに描画を止め、次の 0.25 秒ぶんだけ予約する
+function render(oc,id,g,T,dest=oc.destination){
+ const m=MAP[id],p=m.p(g),tg=oc.createGain(),step=.25;tg.gain.value=trim(id,g);const lm=limit(oc);tg.connect(lm.in);lm.out.connect(dest);
+ const e=create(oc).make(m.type,tg);if(e.set)e.set(p);
+ const step5=t=>{for(let i=0;i<5;i++)e.tick(t+i*.05,t+(i+1)*.05,p)}; // 画面での再生と同じ 0.05 秒刻みで呼ぶ（風や火の揺れの速さが刻みに依存するため）
+ step5(0);
+ for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{step5(t);oc.resume()});
+ return oc.startRendering()}
+
+return{create,render,pump,limit,level,MAP,TABLE,trim};
+})();
+</script>
 <script>
 {
 const $=id=>document.getElementById(id);
 const R=Math.random,rr=(a,b)=>a+R()*(b-a),pick=a=>a[Math.floor(R()*a.length)];
 
 /* ---------- 定義 ---------- */
+const Z={min:0,max:1,step:.01};
 const LAYERS=[
- {id:'wave',name:'波',on:true,vol:.75,how:'ピンクノイズを低域通過フィルターに通し、周期ごとに「寄せる→砕ける→引く」の音量と明るさを動かす。砕けた後に高域の泡の音を重ねる。',params:[
-  {id:'size',name:'波の大きさ',min:0,max:1,step:.01,v:.55},
+ {id:'wave',name:'波',on:true,vol:.75,how:'途切れない遠くの波の上に、岸に沿って順に砕ける波を1つずつ重ねる。砕けた後の泡、小石が転がる音、岩のしぶきは1粒ずつ鳴らす。',params:[
+  {id:'shore',name:'海岸',opts:['砂浜','小石の浜','岩場'],v:'砂浜'},
+  {id:'size',name:'波の大きさ',...Z,v:.55},
   {id:'period',name:'周期',min:5,max:16,step:.1,v:9,unit:'秒'},
-  {id:'dist',name:'距離',min:0,max:1,step:.01,v:.35}]},
- {id:'wind',name:'風',on:true,vol:.35,how:'ピンクノイズの帯域通過フィルターの中心周波数と音量を、ゆっくりした揺らぎと突風で動かす。強い風では細い帯域の「ヒュー」を加える。',params:[
-  {id:'speed',name:'風速',min:0,max:1,step:.01,v:.3},
-  {id:'gust',name:'突風',min:0,max:1,step:.01,v:.25},
-  {id:'tone',name:'音の高さ',min:0,max:1,step:.01,v:.45}]},
- {id:'rain',name:'雨',on:false,vol:.7,how:'雨粒の短い衝撃音をランダムなタイミングで鳴らし、ホワイトノイズの「サー」を下に敷く。当たる場所ごとに粒の響きを変える。',params:[
-  {id:'amount',name:'雨量',min:0,max:1,step:.01,v:.6},
-  {id:'drop',name:'雨粒の大きさ',min:0,max:1,step:.01,v:.45},
-  {id:'surface',name:'当たる場所',opts:['地面','葉っぱ','トタン屋根'],v:'葉っぱ'}]},
- {id:'bug',name:'虫の声',on:true,vol:.5,how:'4kHz前後のサイン波を振幅変調してパルス列にし、種類ごとのリズムで鳴かせる。コオロギは気温が高いほど速く鳴く。',params:[
-  {id:'kind',name:'種類',opts:['スズムシ','コオロギ','混合'],v:'混合'},
+  {id:'dist',name:'距離',...Z,v:.35}]},
+ {id:'wind',name:'風',on:true,vol:.35,how:'先に風速の変化（細かい乱れ・突風・ゆっくりした強弱）を作り、風速に合わせて音の大きさと高さを動かす。突風は左右に通り過ぎる。',params:[
+  {id:'place',name:'場所',opts:['松林','草原','家の外'],v:'松林'},
+  {id:'speed',name:'風速',...Z,v:.3},
+  {id:'gust',name:'突風',...Z,v:.35},
+  {id:'tone',name:'音の高さ',...Z,v:.5}]},
+ {id:'rain',name:'雨',on:false,vol:.7,how:'雨粒の大きさを実際の雨の分布から選び、落ちる速さと距離から1粒ずつの音を決める。遠雷は、ギザギザの稲妻の各部分から届く衝撃音を足し合わせる。',params:[
+  {id:'surface',name:'当たる場所',opts:['葉っぱ','トタン屋根','窓ガラス','テント'],v:'葉っぱ'},
+  {id:'amount',name:'雨量',...Z,v:.6},
+  {id:'drop',name:'雨粒の大きさ',...Z,v:.45},
+  {id:'thunder',name:'遠雷',opts:['なし','あり'],v:'なし'}]},
+ {id:'bug',name:'虫の声',on:true,vol:.5,how:'種ごとの音の高さ・倍音・節の形で、1匹ずつ離れた場所から鳴かせる。「混合」はコオロギ・スズムシ・カンタン・ウマオイの合奏。気温が高いほど速く鳴く。',params:[
+  {id:'kind',name:'種類',opts:['スズムシ','コオロギ','混合','ヒグラシ'],v:'混合'},
   {id:'count',name:'数',min:1,max:16,step:1,v:6,unit:'匹'},
   {id:'tempo',name:'テンポ（気温）',min:.6,max:1.5,step:.01,v:1,unit:'x'}]},
- {id:'fire',name:'焚き火',on:false,vol:.7,how:'ブラウンノイズの低い燃焼音を揺らし、ノイズの極短バーストで「パチッ」、低い衝撃と連鎖で「バチッ」とはぜる音を作る。',params:[
-  {id:'power',name:'火の勢い',min:0,max:1,step:.01,v:.55},
-  {id:'crackle',name:'パチパチ',min:0,max:1,step:.01,v:.5},
-  {id:'pop',name:'はぜる音',min:0,max:1,step:.01,v:.3}]},
- {id:'brook',name:'せせらぎ',on:false,vol:.6,how:'水中の泡が鳴らす、音程が上がりながら減衰するサイン波（ミンナルト共鳴）を毎秒数百個重ねる。泡の大きさで音程が変わる。',params:[
-  {id:'flow',name:'流量',min:0,max:1,step:.01,v:.45},
-  {id:'size',name:'泡の大きさ',min:0,max:1,step:.01,v:.5},
-  {id:'near',name:'近さ',min:0,max:1,step:.01,v:.5}]}
+ {id:'fire',name:'焚き火',on:false,vol:.7,how:'炎の揺れる速さを火の大きさから決め、「パチッ」は弱い音ほど多く強い音ほどまれになるように鳴らす。暖炉では炉と部屋の響き、煙突の低い音が加わる。',params:[
+  {id:'place',name:'場所',opts:['屋外','暖炉'],v:'屋外'},
+  {id:'power',name:'火の勢い',...Z,v:.55},
+  {id:'crackle',name:'パチパチ',...Z,v:.5},
+  {id:'pop',name:'はぜる音',...Z,v:.3}]},
+ {id:'brook',name:'せせらぎ',on:false,vol:.6,how:'ごく短い泡の音を毎秒2万個ほど重ねて流れを作り、近くの泡、石の間の「コポコポ」、はねるしずくを1粒ずつ足す。流量を上げると滝に近づく。',params:[
+  {id:'flow',name:'流量',...Z,v:.35},
+  {id:'size',name:'泡の大きさ',...Z,v:.5},
+  {id:'near',name:'近さ',...Z,v:.7}]}
 ];
 const PRESETS={
- '海辺の夜':{wave:{on:true,vol:.75,size:.55,period:9,dist:.35},wind:{on:true,vol:.35,speed:.3,gust:.25,tone:.45},bug:{on:true,vol:.5,kind:'混合',count:6,tempo:1}},
- '雨の山小屋':{rain:{on:true,vol:.75,amount:.65,drop:.5,surface:'トタン屋根'},fire:{on:true,vol:.6,power:.5,crackle:.45,pop:.3},wind:{on:true,vol:.3,speed:.35,gust:.35,tone:.3}},
- '秋の夜長':{bug:{on:true,vol:.7,kind:'混合',count:12,tempo:.9},brook:{on:true,vol:.4,flow:.3,size:.45,near:.3},wind:{on:true,vol:.2,speed:.2,gust:.1,tone:.5}},
- 'キャンプ':{fire:{on:true,vol:.8,power:.65,crackle:.6,pop:.45},brook:{on:true,vol:.5,flow:.5,size:.5,near:.55},bug:{on:true,vol:.35,kind:'コオロギ',count:5,tempo:1.15}},
- '森のせせらぎ':{brook:{on:true,vol:.8,flow:.6,size:.4,near:.75},wind:{on:true,vol:.3,speed:.25,gust:.3,tone:.65},bug:{on:true,vol:.25,kind:'コオロギ',count:3,tempo:.9}},
- '嵐':{wave:{on:true,vol:.9,size:1,period:7,dist:.2},wind:{on:true,vol:.85,speed:.9,gust:.8,tone:.55},rain:{on:true,vol:.8,amount:.95,drop:.75,surface:'地面'}}
+ '海辺の夜':{wave:{on:true,vol:.75,shore:'砂浜',size:.55,period:9,dist:.35},wind:{on:true,vol:.35,place:'草原',speed:.25,gust:.35,tone:.5},bug:{on:true,vol:.5,kind:'混合',count:6,tempo:1}},
+ '雨の山小屋':{rain:{on:true,vol:.75,amount:.65,drop:.5,surface:'トタン屋根'},fire:{on:true,vol:.65,place:'暖炉',power:.5,crackle:.45,pop:.3},wind:{on:true,vol:.4,place:'家の外',speed:.4,gust:.5,tone:.5}},
+ '秋の夜長':{bug:{on:true,vol:.7,kind:'混合',count:12,tempo:.9},brook:{on:true,vol:.4,flow:.2,size:.45,near:.3},wind:{on:true,vol:.25,place:'草原',speed:.1,gust:.3,tone:.5}},
+ 'キャンプ':{fire:{on:true,vol:.8,power:.65,crackle:.6,pop:.45},brook:{on:true,vol:.45,flow:.35,size:.5,near:.4},bug:{on:true,vol:.35,kind:'コオロギ',count:5,tempo:1.15}},
+ '森のせせらぎ':{brook:{on:true,vol:.8,flow:.45,size:.45,near:.85},wind:{on:true,vol:.35,place:'松林',speed:.15,gust:.4,tone:.5},bug:{on:true,vol:.25,kind:'ヒグラシ',count:3,tempo:1}},
+ '嵐':{wave:{on:true,vol:.85,shore:'岩場',size:1,period:7,dist:.2},wind:{on:true,vol:.8,place:'松林',speed:.95,gust:.6,tone:.5},rain:{on:true,vol:.8,amount:.95,drop:.7,surface:'葉っぱ',thunder:'あり'}}
 };
 const KEY='nature-sound-v1';
 
@@ -220,126 +625,41 @@ let S=def();
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
 
-/* ---------- 音声エンジン ---------- */
-let ctx,master,rev,N={},E={},iv=null,playing=false,endAt=0;
-const G=v=>{const g=ctx.createGain();g.gain.value=v;return g};
-const F=(type,f,q=.7)=>{const x=ctx.createBiquadFilter();x.type=type;x.frequency.value=f;x.Q.value=q;return x};
-const chain=(...n)=>{for(let i=0;i<n.length-1;i++)n[i].connect(n[i+1]);return n[n.length-1]};
-
-function noiseBuf(kind,sec){
- const sr=ctx.sampleRate,n=Math.floor(sr*sec),f=2048,b=ctx.createBuffer(1,n,sr),d=b.getChannelData(0);
- let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0,l=0;
- for(let i=0;i<n;i++){const w=R()*2-1;
-  if(kind==='white')d[i]=w*.5;
-  else if(kind==='pink'){b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;b2=.969*b2+w*.153852;b3=.8665*b3+w*.3104856;b4=.55*b4+w*.5329522;b5=-.7616*b5-w*.016898;d[i]=(b0+b1+b2+b3+b4+b5+b6+w*.5362)*.11;b6=w*.115926}
-  else{l=(l+.02*w)/1.02;d[i]=l*3.5}}
- for(let i=0;i<f;i++){const a=i/f;d[i]=d[i]*a+d[n-f+i]*(1-a)} // ループ継ぎ目のクロスフェード
- return{b,end:(n-f)/sr}}
-function src(kind,t=0){const s=ctx.createBufferSource(),z=N[kind];s.buffer=z.b;s.loop=true;s.loopEnd=z.end;s.start(t,R()*z.end*.95);return s}
-function st(kind,t=0){const m=ctx.createChannelMerger(2),a=src(kind,t),b=src(kind,t);a.connect(m,0,0);b.connect(m,0,1);m.halt=x=>{a.stop(x);b.stop(x)};return m}
-function mk(sec,fn){const sr=ctx.sampleRate,n=Math.ceil(sr*sec),b=ctx.createBuffer(1,n,sr),d=b.getChannelData(0);let pk=0;
- for(let i=0;i<n;i++){d[i]=fn(i/sr);pk=Math.max(pk,Math.abs(d[i]))}if(pk>0)for(let i=0;i<n;i++)d[i]/=pk;
- const fo=Math.min(64,n>>2);for(let i=0;i<fo;i++)d[n-1-i]*=i/fo;return b}
-function shot(b,t,gain,dest,rate=1,pan=rr(-.85,.85)){const s=ctx.createBufferSource();s.buffer=b;s.playbackRate.value=rate;const p=ctx.createStereoPanner();p.pan.value=pan;chain(s,G(gain),p,dest);s.start(t)}
-function poi(o,rate,t0,t1,fn){if(rate<=0){o.h=t1;return}const s=Math.max(t0,o.h||0);
- if(o.r!==rate||!(o.nt>=s)){o.nt=s-Math.log(1-R())/rate;o.r=rate}
- while(o.nt<t1){fn(o.nt);o.nt-=Math.log(1-R())/rate}o.h=t1}
-function layer(K){const o={K};o.out=G(0);o.bus=G(1);o.bus.connect(o.out);o.out.connect(master);o.send=G(.15);o.out.connect(o.send);o.send.connect(rev);return o}
-function ir(sec){const sr=ctx.sampleRate,n=sr*sec|0,b=ctx.createBuffer(2,n,sr);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(R()*2-1)*Math.pow(1-i/n,3)*.5}return b}
-
-const MAKE={
- wave(){const o=layer(1.1);o.air=F('lowpass',9000,.5);o.air.connect(o.bus);
-  const rg=G(0);chain(st('brown'),F('lowpass',160),rg,o.bus);
-  o.set=p=>{const t=ctx.currentTime;rg.gain.setTargetAtTime(.3+.8*p.size,t,.5);o.air.frequency.setTargetAtTime(9000*Math.pow(.15,p.dist),t,.4);o.send.gain.setTargetAtTime(.08+.45*p.dist,t,.4)};
-  o.tick=(t0,t1,p)=>{if(!(o.nx>=t0))o.nx=t0+rr(.1,1);while(o.nx<t1){wave(o.nx,p);o.nx+=p.period*rr(.7,1.25)}};
-  function wave(t,p){const T=p.period*rr(1,1.5),A=Math.min(1.2,(.25+.85*p.size)*rr(.55,1.1)),up=T*rr(.3,.45),c=t+up,rest=T-up,end=c+rest*1.8;
-   const n=st('pink',t),f=F('lowpass',250,.4),g=G(0);chain(n,f,g,o.air);
-   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.25*A,t+up*.75);g.gain.linearRampToValueAtTime(A,c);g.gain.setTargetAtTime(0,c+.15,rest/4);
-   f.frequency.setValueAtTime(250,t);f.frequency.exponentialRampToValueAtTime(500+900*A,c-.1);f.frequency.exponentialRampToValueAtTime(1200+3800*A,c+.25);f.frequency.setTargetAtTime(300,c+.4,rest/3);
-   const w=st('white',c),h=F('bandpass',rr(2500,5000),.5),wg=G(0);chain(w,h,wg,o.air);
-   wg.gain.setValueAtTime(0,c);wg.gain.linearRampToValueAtTime(.35*A,c+.5);wg.gain.setTargetAtTime(0,c+.8,rest/3.5);
-   n.halt(end);w.halt(end)}
-  return o},
-
- wind(){const o=layer(.9);
-  const bp=F('bandpass',400,.9),g=G(0);chain(st('pink'),bp,g,o.bus);
-  const lg=G(0);chain(st('brown'),F('lowpass',140),lg,o.bus);
-  const ws=[0,1].map(i=>{const f=F('bandpass',800,14),g2=G(0),pn=ctx.createStereoPanner();pn.pan.value=i?.5:-.5;chain(src('white'),f,g2,pn,o.bus);return{f,g:g2,ph:R()*9}});
-  const ph=[R()*9,R()*9,R()*9];let gu=0,gt=0;
-  o.tick=(t0,t1,p)=>{const t=t0,s=.5+.25*Math.sin(t*.11+ph[0])+.15*Math.sin(t*.29+ph[1])+.1*Math.sin(t*.67+ph[2]);
-   if(R()<p.gust*.015)gt=rr(.4,1);gu+=(gt-gu)*.06;gt*=.97;
-   const v=Math.max(0,p.speed*(.45+.55*s)+gu*p.gust*.7),k=Math.pow(2,(p.tone-.5)*2),fc=(180+700*v)*k;
-   bp.frequency.setTargetAtTime(fc,t,.3);g.gain.setTargetAtTime(.2+1.2*v,t,.3);lg.gain.setTargetAtTime(.9*v,t,.4);
-   ws.forEach((w,i)=>{const m=.5+.5*Math.sin(t*(.3+i*.17)+w.ph);w.f.frequency.setTargetAtTime(fc*(2.4+i*.6)*(1+.15*m),t,.4);w.g.gain.setTargetAtTime(Math.max(0,v-.45)*.6*m,t,.4)})};
-  return o},
-
- rain(){const o=layer(.9);
-  const sl=F('lowpass',7000,.5),sg=G(0);chain(st('white'),F('highpass',500,.5),sl,sg,o.bus);
-  const pg=G(0);chain(st('pink'),F('lowpass',1400,.5),pg,o.bus);
-  const D={'地面':[],'葉っぱ':[],'トタン屋根':[]};
-  for(let i=0;i<12;i++){
-   let a=0;const tau=rr(.002,.006);D['地面'].push(mk(.04,t=>{a+=((R()*2-1)-a)*.25;return a*Math.exp(-t/tau)}));
-   let pr=0;const fq=rr(1800,4200),tl=rr(.004,.012);D['葉っぱ'].push(mk(.06,t=>{const w=R()*2-1,h=w-pr;pr=w;return h*Math.exp(-t/.0015)*.6+Math.sin(2*Math.PI*fq*t)*Math.exp(-t/tl)*.5}));
-   const f0=rr(700,2600),ps=[1,2.32,3.86,5.4].map(x=>x*f0*rr(.98,1.02)),dk=rr(.05,.14);
-   D['トタン屋根'].push(mk(.5,t=>{let s=(R()*2-1)*Math.exp(-t/.002)*.8;ps.forEach((q,j)=>{s+=Math.sin(2*Math.PI*q*t)*Math.exp(-t/(dk/(1+j*.6)))/(1+j)});return s}))}
-  o.set=p=>{const t=ctx.currentTime,a=p.amount;sg.gain.setTargetAtTime(1.1*Math.pow(a,1.3),t,.4);pg.gain.setTargetAtTime(.8*a*(.3+p.drop),t,.4);sl.frequency.setTargetAtTime(9000-4500*p.drop,t,.4)};
-  o.tick=(t0,t1,p)=>{const bank=D[p.surface]||D['地面'],sf=p.surface==='トタン屋根'?.55:1;
-   poi(o,3+160*Math.pow(p.amount,1.5),t0,t1,t=>{const big=R()<.15*p.drop;shot(pick(bank),t,Math.pow(big?rr(.4,1):rr(.03,.3),1.5)*(.4+.8*p.drop)*sf,o.bus,rr(.8,1.25)*(1.3-.5*p.drop))})};
-  return o},
-
- bug(){const o=layer(1);o.ins=[];o.send.gain.value=.3;
-  function mkBug(sp){const osc=ctx.createOscillator(),am=G(.5),lfo=ctx.createOscillator(),ld=G(.5),env=G(0),pn=ctx.createStereoPanner(),lv=G(Math.pow(rr(.25,1),2)*.22);
-   const cr=sp==='コオロギ';osc.frequency.value=cr?rr(3900,4800):rr(3800,4400);const base=cr?rr(28,36):rr(60,80);lfo.frequency.value=base;
-   lfo.connect(ld);ld.connect(am.gain);pn.pan.value=rr(-.9,.9);chain(osc,am,env,pn,lv,o.bus);osc.start();lfo.start();
-   return{sp,env,lfo,base,nx:0,stop(){const t=ctx.currentTime;env.gain.cancelScheduledValues(t);env.gain.setTargetAtTime(0,t,.02);osc.stop(t+.3);lfo.stop(t+.3)}}}
-  function phrase(b,t,p){const e=b.env.gain,tp=p.tempo;
-   if(b.sp==='コオロギ'){const k=2+Math.floor(R()*4);for(let j=0;j<k;j++){const s=t+j*.17/tp;e.setTargetAtTime(1,s,.004);e.setTargetAtTime(0,s+.1/tp,.008)}return k*.17/tp+rr(.3,1.4)/tp}
-   const L=rr(.3,.6);e.setTargetAtTime(1,t,.012);e.setTargetAtTime(0,t+L,.04);return L+(R()<.3?rr(1.5,4):rr(.3,.8))/tp}
-  o.set=p=>{if(o.kind!==p.kind){o.ins.forEach(b=>b.stop());o.ins=[];o.kind=p.kind}
-   while(o.ins.length<p.count)o.ins.push(mkBug(p.kind==='混合'?(o.ins.length%2?'スズムシ':'コオロギ'):p.kind));
-   while(o.ins.length>p.count)o.ins.pop().stop();
-   o.ins.forEach(b=>b.lfo.frequency.setTargetAtTime(b.base*Math.sqrt(p.tempo),ctx.currentTime,.2))};
-  o.tick=(t0,t1,p)=>{o.ins.forEach(b=>{if(!(b.nx>=t0))b.nx=t0+rr(0,1.5);while(b.nx<t1)b.nx+=phrase(b,b.nx,p)})};
-  return o},
-
- fire(){const o=layer(1);
-  const rg=G(0);chain(st('brown'),F('lowpass',260,.6),rg,o.bus);
-  const lb=F('bandpass',500,1.2),lgn=G(0);chain(st('pink'),lb,lgn,o.bus);
-  const hg=G(0);chain(st('white'),F('highpass',4000,.5),hg,o.bus);
-  const CR=[],POP=[];
-  for(let i=0;i<16;i++){let pr=0;const L=rr(.002,.012),tau=L/3;CR.push(mk(L,t=>{const w=R()*2-1,h=w-pr;pr=w;return h*Math.exp(-t/tau)}))}
-  for(let i=0;i<6;i++){const ft=rr(90,180),tau=rr(.006,.015);POP.push(mk(.08,t=>(R()*2-1)*Math.exp(-t/tau)+Math.sin(2*Math.PI*ft*t)*Math.exp(-t/.02)*.6))}
-  o.c={};o.q={};
-  o.tick=(t0,t1,p)=>{rg.gain.setTargetAtTime((.3+1.2*p.power)*rr(.75,1),t0,.12);lgn.gain.setTargetAtTime(p.power*rr(.2,.7),t0,.06);lb.frequency.setTargetAtTime(rr(350,900),t0,.08);hg.gain.setTargetAtTime(.05+.12*p.power,t0,.3);
-   poi(o.c,.5+40*Math.pow(p.crackle,1.3)*(.4+.6*p.power),t0,t1,s=>shot(pick(CR),s,Math.pow(rr(.05,1),2)*.7,o.bus,rr(.7,1.4)));
-   poi(o.q,.05+1.2*p.pop*p.pop,t0,t1,s=>{shot(pick(POP),s,rr(.4,1)*(.3+.7*p.pop),o.bus,rr(.8,1.2));const k=Math.floor(rr(2,9));for(let j=0;j<k;j++)shot(pick(CR),s+rr(.01,.25),Math.pow(rr(.1,.8),2),o.bus,rr(.8,1.5))})};
-  return o},
-
- brook(){const o=layer(.9);
-  const air=F('lowpass',8000,.5);air.connect(o.bus);
-  const nb=F('bandpass',900,.6),ng=G(0);chain(st('pink'),nb,ng,air);
-  const bg=G(0);chain(st('brown'),F('lowpass',450,.5),bg,air);
-  const B=[],sr=ctx.sampleRate;
-  for(let i=0;i<36;i++){const f0=250*Math.pow(14,i/35),dl=.043*f0+.0014*Math.pow(f0,1.5),sg=rr(.1,.5)*dl;let ph=0;
-   B.push(mk(Math.min(.25,5/dl),t=>{ph+=2*Math.PI*f0*(1+sg*t)/sr;return Math.sin(ph)*Math.exp(-dl*t)}))}
-  o.set=p=>{const t=ctx.currentTime;ng.gain.setTargetAtTime(.15+.5*p.flow,t,.4);bg.gain.setTargetAtTime(.5*p.flow,t,.4);air.frequency.setTargetAtTime(2500+7000*p.near,t,.4);o.send.gain.setTargetAtTime(.35-.3*p.near,t,.4)};
-  o.tick=(t0,t1,p)=>{nb.frequency.setTargetAtTime(rr(600,1400),t0,.15);
-   poi(o,8+220*Math.pow(p.flow,1.2),t0,t1,s=>{const c=(1-p.size)*35,i=Math.max(0,Math.min(35,Math.round(c+(R()+R()+R()-1.5)*8)));shot(B[i],s,Math.pow(rr(.05,1),2)*(.15+.3*p.near),air,rr(.95,1.08))})};
-  return o}
+/* ---------- 音声エンジン（合成は上の NatureDSP） ---------- */
+let ctx,master,rev,DSP,E={},iv=null,playing=false,endAt=0;
+// x が並び a の何番目に当たるか（途中は小数）
+const pos=(a,x)=>{if(x<=a[0])return 0;for(let i=1;i<a.length;i++)if(x<=a[i])return i-1+(x-a[i-1])/(a[i]-a[i-1]);return a.length-1};
+const V=NatureDSP.level;
+// スライダーの値を音源のパラメータに置き換える。p: 音源のパラメータ、g: 平均音量をそろえる補正、db: 強い設定ほど大きく聞こえるように足す量、
+// wet: 残響へ送る量、cut: 距離で高い音を落とす周波数
+const MAP={
+ wave:s=>({p:s,g:V('waves',['砂浜','小石の浜','岩場'].indexOf(s.shore),pos([.15,.45,.75,1],s.size)),db:10*(s.size-.5)-6*s.dist,wet:.05+.35*s.dist,cut:18000*Math.pow(.12,s.dist)}),
+ wind:s=>({p:{U:2.5*Math.pow(6,s.speed),level:3*s.speed,place:s.place,gust:2*s.gust,tone:Math.pow(2,2*(s.tone-.5))},g:V('wind',['松林','草原','家の外'].indexOf(s.place),3*s.speed),db:12*(s.speed-.4),wet:.08}),
+ rain:s=>{const g=V('rain',['葉っぱ','トタン屋根','窓ガラス','テント'].indexOf(s.surface),pos([.25,.5,.75,1],s.amount)),db=10*(s.amount-.6);
+  return{p:{amount:s.amount,drop:s.drop,surface:s.surface,thunder:s.thunder==='あり'?1/(g*Math.pow(10,db/20)):0},g,db,wet:.04}}, // 雷の大きさは雨量によらず一定
+ bug:s=>{const k=['スズムシ','コオロギ','混合','ヒグラシ'].indexOf(s.kind);return{p:{kind:s.kind==='コオロギ'?'エンマコオロギ':s.kind,count:s.count,tempo:s.tempo},g:V('insects',k,pos(k===3?[2,6]:[3,10],s.count)),db:3*pos([1,6,16],s.count)-3,wet:.12}},
+ fire:s=>({p:s,g:V('fire',s.place==='暖炉'?1:0,pos([.3,.55,.85],s.power)),db:8*(s.power-.55),wet:s.place==='暖炉'?.02:.06}),
+ brook:s=>({p:{level:3*s.flow,far:1-s.near,pitch:Math.pow(2,1.2*(.5-s.size))},g:V('stream',3*s.flow,1-s.near),db:8*(s.flow-.35)-4*(1-s.near),wet:.25-.2*s.near})
 };
-
+function ir(sec){const sr=ctx.sampleRate,n=sr*sec|0,b=ctx.createBuffer(2,n,sr);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(R()*2-1)*Math.pow(1-i/n,3)*.5}return b}
 function initAudio(){
  ctx=new(window.AudioContext||window.webkitAudioContext)();
- const comp=ctx.createDynamicsCompressor();comp.threshold.value=-12;comp.knee.value=12;comp.ratio.value=4;comp.attack.value=.01;comp.release.value=.3;
- master=G(0);master.connect(comp);comp.connect(ctx.destination);
- rev=ctx.createConvolver();rev.buffer=ir(2.6);const rg=G(.6);rev.connect(rg);rg.connect(master);
- ['white','pink','brown'].forEach(k=>N[k]=noiseBuf(k,6));
- LAYERS.forEach(l=>{E[l.id]=MAKE[l.id]();apply(l.id)});
-}
-function apply(id){const e=E[id];if(!e)return;const s=S.L[id];if(e.set)e.set(s);e.out.gain.setTargetAtTime(s.on?s.vol*s.vol*e.K:0,ctx.currentTime,.25)}
+ const lim=ctx.createDynamicsCompressor();lim.threshold.value=-6;lim.knee.value=6;lim.ratio.value=12;lim.attack.value=.003;lim.release.value=.25;
+ const end=NatureDSP.limit(ctx);master=ctx.createGain();master.gain.value=0;master.connect(lim);lim.connect(end.in);end.out.connect(ctx.destination);
+ rev=ctx.createConvolver();rev.buffer=ir(2.6);const rg=ctx.createGain();rg.gain.value=.5;rev.connect(rg);rg.connect(master);
+ DSP=NatureDSP.create(ctx);LAYERS.forEach(l=>apply(l.id))}
+// 音源 → 平均音量の補正 → 音割れ防止 → 距離 → 音量 → 全体・残響
+function engine(id){const g=()=>ctx.createGain(),fit=g(),lm=NatureDSP.limit(ctx),air=ctx.createBiquadFilter(),out=g(),wet=g();
+ air.type='lowpass';air.Q.value=.5;air.frequency.value=18000;out.gain.value=0;
+ fit.connect(lm.in);lm.out.connect(air);air.connect(out);out.connect(master);out.connect(wet);wet.connect(rev);
+ return{dsp:DSP.make(id,fit),fit,air,out,wet}}
+function apply(id){if(!ctx)return;const s=S.L[id];if(!E[id]){if(!s.on)return;E[id]=engine(id);E[id].fit.gain.value=MAP[id](s).g} // 音源は、その音を初めてオンにしたときに作る
+ const e=E[id],m=MAP[id](s),t=ctx.currentTime,to=(a,v,k=.15)=>a.setTargetAtTime(v,t,k);e.p=m.p;if(e.dsp.set)e.dsp.set(m.p);
+ to(e.fit.gain,m.g,id==='wave'&&m.g>e.fit.gain.value?4:.15); // 波を小さくしたとき、砕けている途中の大波まで持ち上げないよう、補正はゆっくり上げる
+ to(e.wet.gain,m.wet);to(e.air.frequency,m.cut||18000);to(e.out.gain,s.on?s.vol*s.vol*Math.pow(10,m.db/20)*1.8:0,.25)}
 function loop(){
- const t0=ctx.currentTime,t1=t0+(document.hidden?1.6:.35);
- LAYERS.forEach(l=>{const s=S.L[l.id];if(s.on&&s.vol>0)E[l.id].tick(t0,t1,s)});
+ const t0=ctx.currentTime;
+ LAYERS.forEach(l=>{const s=S.L[l.id],e=E[l.id];if(e&&s.on&&s.vol>0)NatureDSP.pump(e.dsp,e.p,t0,document.hidden?2.2:.3)});
  if(endAt){const rem=endAt-Date.now();if(rem<=0){stop();return}if(rem<30000)master.gain.setTargetAtTime(S.master*S.master*rem/30000,t0,.3)}
  status()}
 async function play(){
