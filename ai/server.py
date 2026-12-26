@@ -1,6 +1,6 @@
 """AI 環境音ミキサーのローカルサーバー。
 
-- 画面（web/index.html）を配信する
+- 画面（web/index.html と合成音の web/dsp.js）を配信する
 - 生成の依頼を受け付け、Stable Audio 3 small-sfx で 1 件ずつ順番に生成する
 - 生成した 60 秒のループ素材を cache/ に保存する。素材は設定（プロンプト）ごとに 1 つだけ持ち、
   作り直すと新しい乱数で生成して置き換える
@@ -290,6 +290,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
             return self._send(200, (WEB_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/dsp.js":  # 合成音のエンジン（聞き比べ用）
+            return self._send(200, (WEB_DIR / "dsp.js").read_bytes(), "text/javascript; charset=utf-8")
         if path == "/api/schema":
             return self._json({"layers": ui_schema(), "loop_seconds": LOOP_SECONDS})
         if path == "/api/status":

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>calibrating</title>
+</head>
+<body>
+<!-- 合成音（dsp.js）の平均音量を、強さの選択肢ごとに測る。結果を dsp.js の TABLEに書き写すと、AI 素材（-20 dBFS）にそろう。
+     このファイルをブラウザで直接開くと、各音を条件の強さごとに 40〜150秒ずつオフラインで書き出して測る（数分かかる）。 -->
+<pre id="out">測定中…</pre>
+<script src="dsp.js"></script>
+<script>
+(async () => {
+ // 既定の条件（ai/layers.py の default）と、強さとして振る項目
+ const D={waves:{size:1,shore:0},wind:{strength:1,place:0},rain:{amount:1,surface:0,thunder:0},insects:{kind:2,density:1},fire:{size:1,crackle:1,place:0},stream:{flow:1,perspective:0}};
+ async function measure(id,g){
+  if(id==='wind')g={...g,steady:1}; // 突風の偶然に左右されないよう、一定の風で測る
+  const T=id==='waves'?150:id==='wind'||id==='stream'?40:60,sr=44100,c=new OfflineAudioContext(2,T*sr,sr),b=await NatureDSP.render(c,id,g,T),k0=20*Math.log10(NatureDSP.trim(id,g)); // k0: いま入っている補正。測定値から差し引く
+  let s=0,n=0;
+  for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);for(let k=2*sr;k<d.length;k++){s+=d[k]*d[k];n++}} // 最初の2秒は立ち上がりなので除く
+  return +(10*Math.log10(s/n+1e-20)-k0).toFixed(1)}
+ const only=new URLSearchParams(location.search).get('layer'); // ?layer=rain のように付けると、その音だけを測る
+ // dsp.js の TABLE: 2つの条件の組み合わせの全部。1つの音ずつ並行して測る
+ const table={};
+ for(const id of Object.keys(NatureDSP.TABLE).filter(x=>!only||x===only)){const [k1,k2,v]=NatureDSP.TABLE[id];
+  table[id]=await Promise.all(v.map((r,i)=>Promise.all(r.map((_,j)=>measure(id,{...D[id],[k1]:i,[k2]:j})))))}
+ document.getElementById('out').textContent=JSON.stringify({table},null,1);
+ document.title='done';
+})().catch(e=>{document.getElementById('out').textContent='ERROR '+e;document.title='error'});
+</script>
+</body>
+</html>

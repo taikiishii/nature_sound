@@ -6,6 +6,7 @@ venv/
 
 # 生成した音声・キャッシュ
 ai/out/
+ai/analysis/out/
 ai/cache/
 *.wav
 *.flac

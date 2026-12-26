@@ -47,6 +47,8 @@ input[type=range]{width:100%;height:30px;accent-color:var(--ac);margin:0;cursor:
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--ln);background:var(--bg);color:var(--ink);font-family:inherit;font-size:15px;cursor:pointer}
 .seg button[aria-checked=true]{background:var(--ac);border-color:var(--ac);color:#1d0b03;font-weight:700}
+.note{margin:0;font-size:13px;color:var(--ac2)}
+.src{margin-bottom:2px}
 .st{margin-top:6px;border-top:1px solid var(--ln);padding-top:10px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
 .st .msg{flex:1 1 180px;font-size:14px;color:var(--mu)}
 .st .msg b{color:var(--ink);font-weight:500}
@@ -73,7 +75,7 @@ footer p{margin:0 0 6px;max-width:80ch}
 <header class="wrap">
   <div class="hd">
     <h1>AI 環境音ミキサー</h1>
-    <p>選んだ条件で Stable Audio 3 が 60秒のループ素材を作り、重ねて連続再生します。生成済みの組み合わせはすぐに切り替わり、音量・距離・広がりは再生成なしで変わります。</p>
+    <p>選んだ条件で Stable Audio 3 が 60秒のループ素材を作り、重ねて連続再生します。生成済みの組み合わせはすぐに切り替わり、音量・距離・広がりは再生成なしで変わります。音の種類ごとに「AI生成」と「合成音」（ブラウザ版と同じ仕組み）を切り替えて聞き比べられます。</p>
   </div>
   <div class="pl">
     <span id="stat" aria-live="polite">停止中</span>
@@ -91,6 +93,7 @@ footer p{margin:0 0 6px;max-width:80ch}
   </div>
   <div class="acts">
     <button class="btn main" id="genall" type="button">未生成の素材をまとめて生成</button>
+    <span class="seg" role="group" aria-label="音源をまとめて切り替え"><button type="button" id="all-ai">すべて AI生成</button><button type="button" id="all-dsp">すべて合成音</button></span>
     <button class="btn" id="export" type="button">60秒のミックスを書き出す</button>
   </div>
 </div>
@@ -99,9 +102,11 @@ footer p{margin:0 0 6px;max-width:80ch}
 
 <footer class="wrap">
   <p>生成はこのPCの CPU で 1件ずつ順番に行います。生成した素材は ai/cache/ に保存され、同じ条件なら次からはすぐに再生できます。素材は条件ごとに 1つで、「作り直す」を押すと確認のうえ新しい素材に置き換えます。</p>
+  <p>合成音はこのページの中で計算して鳴らす音で、生成を待たずにすぐ鳴ります。音の大きさは AI 素材とおおむねそろえています。</p>
   <p>書き出したミックスは、そのままリピート再生しても継ぎ目が出ないように作っています。</p>
 </footer>
 
+<script src="dsp.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -122,15 +127,16 @@ let SCHEMA=[],S=null,playing=false,endAt=0,iv=null;
 const RT={}; // 音の種類ごとの実行時状態
 
 /* ---------- 状態 ---------- */
-function def(){const L={};SCHEMA.forEach(l=>{const g={};l.gen.forEach(p=>g[p.id]=p.default);L[l.id]={on:false,vol:.7,dist:.3,width:1,gen:g}});return{master:.8,timer:0,preset:'',L}}
+function def(){const L={};SCHEMA.forEach(l=>{const g={};l.gen.forEach(p=>g[p.id]=p.default);L[l.id]={on:false,vol:.7,dist:.3,width:1,gen:g,src:'ai'}});return{master:.8,timer:0,preset:'',L}}
 function merge(d){const s=def();if(!d||typeof d!=='object')return null;
  ['master','timer'].forEach(k=>{if(typeof d[k]==='number')s[k]=d[k]});if(typeof d.preset==='string')s.preset=d.preset;
  SCHEMA.forEach(l=>{const x=d.L&&d.L[l.id],o=s.L[l.id];if(!x)return;if(typeof x.on==='boolean')o.on=x.on;
-  ['vol','dist','width'].forEach(k=>{if(typeof x[k]==='number')o[k]=x[k]});
+  ['vol','dist','width'].forEach(k=>{if(typeof x[k]==='number')o[k]=x[k]});if(x.src==='ai'||x.src==='dsp')o.src=x.src;
   l.gen.forEach(p=>{const v=x.gen&&x.gen[p.id];if(Number.isInteger(v)&&v>=0&&v<p.options.length)o.gen[p.id]=v})});return s}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
-function applyPreset(k){const s=def(),P=PRESETS[k];SCHEMA.forEach(l=>{const o=s.L[l.id],p=P[l.id];if(p){Object.assign(o,p,{gen:Object.assign(o.gen,p.gen)})}});s.master=S?S.master:.8;s.timer=S?S.timer:0;s.preset=k;return s}
+function applyPreset(k){const s=def(),P=PRESETS[k];SCHEMA.forEach(l=>{const o=s.L[l.id],p=P[l.id];if(p){Object.assign(o,p,{gen:Object.assign(o.gen,p.gen)})}if(S)o.src=S.L[l.id].src}); // 音源（AI/合成音）の選択はプリセットで変えない
+ s.master=S?S.master:.8;s.timer=S?S.timer:0;s.preset=k;return s}
 
 /* ---------- API ---------- */
 async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});if(!r.ok)throw new Error((await r.text())||r.status);return r.json()}
@@ -155,10 +161,26 @@ function fade(prm,t,out){ // 2秒の等パワーフェード。前のフェー�
  try{prm.cancelScheduledValues(t);prm.setValueCurveAtTime(curve(out),t,2)}
  catch(e){const v=prm.value;prm.cancelScheduledValues(0);prm.setValueAtTime(v,t);prm.linearRampToValueAtTime(out?0:1,t+2)}}
 function startSrc(id,buf){ // 新しい素材にクロスフェードで切り替える
- const r=RT[id],t=ctx.currentTime+.05,s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=buf;s.loop=true;g.gain.value=0;s.connect(g);g.connect(r.ch.inp);
+ const r=RT[id],t=ctx.currentTime+.05,s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=buf;s.loop=true;g.gain.value=0;s.connect(g);g.connect(r.aiG);
  fade(g.gain,t,false);s.start(t);
  if(r.src){fade(r.src.g.gain,t,true);r.src.s.stop(t+2.1)}
  r.src={s,g}}
+
+/* ---------- 合成音（dsp.js） ---------- */
+// 音の種類ごとに AI 素材（aiG）と合成音（dspG）のどちらかを鳴らし、同じ音量・距離・広がりの処理（ch）に通す
+let DSP=null;
+const dspP=id=>NatureDSP.MAP[id].p(S.L[id].gen);
+function dspEngine(id){ // 初めて合成音を選んだときに作る（雨などは粒の音の準備に少し時間がかかる）
+ const r=RT[id];if(r.dsp)return r.dsp;
+ if(!DSP)DSP=NatureDSP.create(ctx);
+ r.dsp=DSP.make(NatureDSP.MAP[id].type,r.dspG);if(r.dsp.set)r.dsp.set(dspP(id));return r.dsp}
+function setSource(id){ // 0.5秒ほどで切り替える
+ const r=RT[id],dsp=S.L[id].src==='dsp',t=ctx.currentTime;
+ if(dsp)dspEngine(id);
+ r.aiG.gain.setTargetAtTime(dsp?0:1,t,.15);r.dspG.gain.setTargetAtTime(dsp?NatureDSP.trim(id,S.L[id].gen):0,t,.15)}
+function dspTick(){
+ if(!playing)return;const t0=ctx.currentTime,t1=t0+(document.hidden?1.6:.35);
+ SCHEMA.forEach(l=>{const r=RT[l.id],o=S.L[l.id];if(r.dsp&&o.src==='dsp'&&o.on)r.dsp.tick(t0,t1,dspP(l.id))})}
 
 /* ---------- 生成と読み込み ---------- */
 async function refresh(id){
@@ -197,19 +219,23 @@ const sec=s=>s>=90?Math.floor(s/60)+'分'+String(Math.round(s%60)).padStart(2,'0
 function build(){
  $('grid').innerHTML=SCHEMA.map(l=>`<section class="card" id="c-${l.id}" aria-labelledby="h-${l.id}">
   <div class="top"><h2 id="h-${l.id}">${esc(l.name)}</h2><label class="sw"><input type="checkbox" id="${l.id}-on"><span></span><b class="vh">${esc(l.name)}をオン</b></label></div>
+  <div class="g src"><span class="gl" id="gl-${l.id}-src">音源</span><div class="seg" role="radiogroup" aria-labelledby="gl-${l.id}-src"><button type="button" role="radio" data-l="${l.id}" data-src="ai">AI生成</button><button type="button" role="radio" data-l="${l.id}" data-src="dsp">合成音</button></div></div>
   ${l.gen.map(p=>`<div class="g"><span class="gl" id="gl-${l.id}-${p.id}">${esc(p.name)}</span><div class="seg" role="radiogroup" aria-labelledby="gl-${l.id}-${p.id}">${p.options.map((o,i)=>`<button type="button" role="radio" data-l="${l.id}" data-p="${p.id}" data-i="${i}">${esc(o)}</button>`).join('')}</div></div>`).join('')}
   ${MIX.map(m=>`<div class="row"><label for="${l.id}-${m.id}">${m.name}</label><input type="range" id="${l.id}-${m.id}" min="${m.min}" max="${m.max}" step="${m.step}"><output id="${l.id}-${m.id}-o"></output></div>`).join('')}
+  <p class="note" id="nt-${l.id}" hidden></p>
   <div class="st"><span class="msg" id="msg-${l.id}"></span>
    <button class="btn main" type="button" data-act="gen" data-l="${l.id}" id="gen-${l.id}">この設定で生成</button>
    <button class="btn" type="button" data-act="redo" data-l="${l.id}" id="redo-${l.id}" hidden>作り直す</button>
    <div class="prog" id="pg-${l.id}" hidden><i></i></div></div>
   <details><summary>プロンプト</summary><p id="pr-${l.id}"></p></details></section>`).join('');
  $('chips').innerHTML=Object.keys(PRESETS).map(k=>`<button type="button" data-p="${esc(k)}">${esc(k)}</button>`).join('');
- SCHEMA.forEach(l=>{RT[l.id]={st:'none',ch:chain(ctx,B.m,B.rv)}})}
+ SCHEMA.forEach(l=>{const ch=chain(ctx,B.m,B.rv),aiG=ctx.createGain(),dspG=ctx.createGain();dspG.gain.value=0;const lm=NatureDSP.limit(ctx);aiG.connect(ch.inp);dspG.connect(lm.in);lm.out.connect(ch.inp);RT[l.id]={st:'none',ch,aiG,dspG}})}
 function syncAll(){
  SCHEMA.forEach(l=>{const o=S.L[l.id];$(l.id+'-on').checked=o.on;MIX.forEach(m=>{$(`${l.id}-${m.id}`).value=o[m.id];$(`${l.id}-${m.id}-o`).textContent=fmtMix(m.id,o[m.id])});
-  document.querySelectorAll(`#c-${l.id} .seg button`).forEach(b=>b.setAttribute('aria-checked',String(o.gen[b.dataset.p]===+b.dataset.i)));
-  RT[l.id].ch.set(o,true);paint(l.id)});
+  document.querySelectorAll(`#c-${l.id} .seg button[data-p]`).forEach(b=>b.setAttribute('aria-checked',String(o.gen[b.dataset.p]===+b.dataset.i)));
+  document.querySelectorAll(`#c-${l.id} .seg button[data-src]`).forEach(b=>b.setAttribute('aria-checked',String(o.src===b.dataset.src)));
+  const r=RT[l.id];if(r.dsp&&r.dsp.set)r.dsp.set(dspP(l.id));setSource(l.id);
+  r.ch.set(o,true);paint(l.id)});
  $('master').value=S.master;$('master-o').textContent=Math.round(S.master*100)+'%';$('timer').value=String(S.timer);
  document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.p===S.preset)))}
 function paint(id){
@@ -225,10 +251,12 @@ function paint(id){
  else if(r.st==='loading')t='<b>読み込み中…</b>';
  else if(r.st==='error'){t=`<b>エラー</b> ${esc(r.err)}`;showGen=true}
  else{t=`この設定の素材はまだありません${old}`;showGen=true}
+ const nt=$('nt-'+id),dsp=o.src==='dsp',note=dsp?NatureDSP.MAP[id].note(o.gen):'';nt.hidden=!note;nt.textContent=note?'合成音: '+note:'';
+ if(dsp)t='<b class="ok">合成音で鳴らしています</b><br>AI素材: '+t.replace(/<b class="ok">(.*?)<\/b>/,'$1');
  m.innerHTML=t;gb.hidden=!showGen;$('redo-'+id).hidden=!(r.st==='ready'&&!busy);
  pg.hidden=prog===null;if(prog!==null)pg.firstElementChild.style.width=(prog*100).toFixed(1)+'%';
  updateGenAll()}
-function missing(){return SCHEMA.filter(l=>S.L[l.id].on&&RT[l.id].st!=='ready'&&!(RT[l.id].job&&RT[l.id].desc&&RT[l.id].job.key===RT[l.id].desc.key)&&RT[l.id].st!=='loading').map(l=>l.id)}
+function missing(){return SCHEMA.filter(l=>S.L[l.id].on&&S.L[l.id].src==='ai'&&RT[l.id].st!=='ready'&&!(RT[l.id].job&&RT[l.id].desc&&RT[l.id].job.key===RT[l.id].desc.key)&&RT[l.id].st!=='loading').map(l=>l.id)}
 function updateGenAll(){const n=missing().length,b=$('genall');b.disabled=!n;b.textContent=n?`未生成の素材をまとめて生成（${n}件）`:'未生成の素材はありません'}
 function status(){let t='停止中';if(playing){t='再生中';if(endAt){const r=Math.max(0,Math.ceil((endAt-Date.now())/1000));t+=` · 残り ${Math.floor(r/60)}:${String(r%60).padStart(2,'0')}`}}if($('stat').textContent!==t)$('stat').textContent=t}
 function ui(){$('plbl').textContent=playing?'停止':'再生';$('pico').setAttribute('d',playing?'M4 3h4v14H4zM12 3h4v14h-4z':'M5 3l12 7-12 7z');status();SCHEMA.forEach(l=>paint(l.id))}
@@ -249,13 +277,21 @@ function tick(){if(playing&&endAt){const rem=endAt-Date.now();if(rem<=0)stop();e
 function wav(chs,sr){const n=chs[0].length,buf=new ArrayBuffer(44+n*4),v=new DataView(buf),w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
  w(0,'RIFF');v.setUint32(4,36+n*4,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,sr,true);v.setUint32(28,sr*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*4,true);
  let o=44;for(let i=0;i<n;i++)for(const c of chs){const x=Math.max(-1,Math.min(1,c[i]));v.setInt16(o,x<0?x*32768:x*32767,true);o+=2}return new Blob([buf],{type:'audio/wav'})}
+async function dspStem(id,sr){ // 合成音を 66秒描画し、最初の 2秒（立ち上がり）を除いて末尾 4秒を先頭に重ね、60秒のループにする
+ const L=60*sr,F=4*sr,W=2*sr,oc=new OfflineAudioContext(2,W+L+F,sr),r=await NatureDSP.render(oc,id,S.L[id].gen,(W+L+F)/sr),out=new AudioBuffer({numberOfChannels:2,length:L,sampleRate:sr});
+ for(let c=0;c<2;c++){const x=r.getChannelData(c).subarray(W),y=out.getChannelData(c);y.set(x.subarray(0,L));
+  for(let i=0;i<F;i++){const k=i/F*Math.PI/2;y[i]=x[i]*Math.sin(k)+x[L+i]*Math.cos(k)}}
+ return out}
 async function exportMix(){
- const ids=SCHEMA.map(l=>l.id).filter(id=>S.L[id].on&&RT[id].buf),b=$('export');
- if(!ids.length){b.textContent='再生できる素材がありません';setTimeout(()=>b.textContent='60秒のミックスを書き出す',2500);return}
+ const ids=SCHEMA.map(l=>l.id).filter(id=>S.L[id].on&&(S.L[id].src==='dsp'||RT[id].buf)),b=$('export');
+ if(!ids.length){b.textContent='再生できる音がありません';setTimeout(()=>b.textContent='60秒のミックスを書き出す',2500);return}
  b.disabled=true;b.textContent='書き出し中…';
- try{ // 2周分を描画して 2周目を使う（残響の余韻がつなぎ目にも乗り、継ぎ目なくループする）
-  const sr=44100,L=60*sr,oc=new OfflineAudioContext(2,L*2,sr),ob=bus(oc);ob.m.gain.value=1;
-  ids.forEach(id=>{const ch=chain(oc,ob.m,ob.rv);ch.set(S.L[id],false);const s=oc.createBufferSource();s.buffer=RT[id].buf;s.loop=true;s.connect(ch.inp);s.start(0)});
+ try{
+  const sr=44100,L=60*sr,bufs={};
+  for(const id of ids)bufs[id]=S.L[id].src==='dsp'?await dspStem(id,sr):RT[id].buf;
+  // 2周分を描画して 2周目を使う（残響の余韻がつなぎ目にも乗り、継ぎ目なくループする）
+  const oc=new OfflineAudioContext(2,L*2,sr),ob=bus(oc);ob.m.gain.value=1;
+  ids.forEach(id=>{const ch=chain(oc,ob.m,ob.rv);ch.set(S.L[id],false);const s=oc.createBufferSource();s.buffer=bufs[id];s.loop=true;s.connect(ch.inp);s.start(0)});
   const r=await oc.startRendering(),chs=[0,1].map(c=>r.getChannelData(c).subarray(L,2*L));
   const a=document.createElement('a'),d=new Date(),p=n=>String(n).padStart(2,'0');
   a.href=URL.createObjectURL(wav(chs,sr));a.download=`nature_mix_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.wav`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
@@ -265,6 +301,7 @@ async function exportMix(){
 /* ---------- 操作 ---------- */
 function bind(){
  $('grid').addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
+  if(t.dataset.src&&t.dataset.l){S.L[t.dataset.l].src=t.dataset.src;save();syncAll();return}
   if(t.dataset.p&&t.dataset.l){const o=S.L[t.dataset.l];o.gen[t.dataset.p]=+t.dataset.i;S.preset='';save();syncAll();refresh(t.dataset.l);return}
   const id=t.dataset.l;if(t.dataset.act==='gen')generate(id);
   if(t.dataset.act==='redo'){const name=SCHEMA.find(x=>x.id===id).name;
@@ -278,6 +315,7 @@ function bind(){
  $('play').addEventListener('click',()=>playing?stop():play());
  $('genall').addEventListener('click',()=>missing().forEach(generate));
  $('export').addEventListener('click',exportMix);
+ ['ai','dsp'].forEach(v=>$('all-'+v).addEventListener('click',()=>{SCHEMA.forEach(l=>S.L[l.id].src=v);save();syncAll()}));
 }
 
 async function boot(){
@@ -285,7 +323,7 @@ async function boot(){
  S=merge(load())||null;if(!S){S=def();S=applyPreset('海辺の夜')}
  build();bind();syncAll();ui();serverStatus();
  await Promise.all(SCHEMA.map(l=>refresh(l.id)));
- setInterval(poll,1000);setInterval(serverStatus,3000);setInterval(tick,250)}
+ setInterval(poll,1000);setInterval(serverStatus,3000);setInterval(tick,250);setInterval(dspTick,50)}
 boot();
 }
 </script>
