@@ -68,21 +68,42 @@ LAYERS = [
         "template": "TrackType: SFX. {amount} {surface}, {thunder}. {tail}",
     },
     {
+        "id": "birds",
+        "name": "鳥の声",
+        "gen": [
+            {"id": "kind", "name": "種類", "options": [  # 並びは web/dsp.js の MAP.birds と同じ
+                ("朝の森", "Many kinds of songbirds singing in a forest on a calm spring morning"),
+                ("ウグイス", "A single bird holds one long steady whistle, then ends with a short sharp three-note chirp"),
+                ("カッコウ", "A cuckoo calls \"cuck-oo\" repeatedly in the distance, two low hollow whistled notes, the second lower than the first"),
+                ("シジュウカラ", "Great tit bird, two-note song repeated"),
+                ("キジバト", "Turtle dove cooing, rhythmic four-note coo repeated"),
+                ("フクロウ", "An owl hooting with deep, low, widely spaced hoots at night"),
+            ], "default": 0},
+            {"id": "density", "name": "数", "options": [
+                ("少し", "Sparse, with natural pauses"),
+                ("たくさん", "Several birds answering each other"),
+            ], "default": 1},
+        ],
+        "template": "TrackType: SFX. {kind}. {density}.",  # 長い指示や「環境音」の文を足すと、別の小鳥の声になりやすい
+    },
+    {
         "id": "insects",
         "name": "虫の声",
         "gen": [
             {"id": "kind", "name": "種類", "options": [
-                ("スズムシ", "Japanese bell crickets ringing with clear high-pitched trills"),
-                ("コオロギ", "Field crickets chirping rhythmically"),
-                ("秋の虫の合奏", "A chorus of many autumn insects, crickets and katydids chirping together"),
-                ("ヒグラシ", "Evening cicadas calling with a melancholic descending trill in a forest at dusk"),
+                ("スズムシ", "Japanese bell crickets ringing with clear high-pitched trills in the grass at night"),
+                ("コオロギ", "Field crickets chirping rhythmically in the grass at night"),
+                ("秋の虫の合奏", "A chorus of many autumn insects, crickets and katydids chirping together in the grass at night"),
+                ("ヒグラシ", "Evening cicadas calling with a melancholic descending trill in a forest at dusk in the grass at night"),  # 生成済みの素材を使い続けられるよう、文は変えない
+                ("アブラゼミ", "Large brown cicadas buzzing with a loud continuous sizzling drone in trees on a hot summer afternoon"),
+                ("ミンミンゼミ", "Japanese robust cicadas singing 'meeen-min-min-min-meee', a loud pulsating rhythmic cicada call in trees on a hot summer day"),
             ], "default": 2},
             {"id": "density", "name": "数", "options": [
                 ("少し", "a few insects, sparse and spacious"),
                 ("たくさん", "many insects, dense and lively"),
             ], "default": 1},
         ],
-        "template": "TrackType: SFX. {kind} in the grass at night, {density}. {tail}",
+        "template": "TrackType: SFX. {kind}, {density}. {tail}",
     },
     {
         "id": "fire",

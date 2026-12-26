@@ -119,6 +119,8 @@ const PRESETS={
  '雨の山小屋':{rain:{on:true,vol:.8,dist:.2,gen:{amount:2,surface:1,thunder:0}},fire:{on:true,vol:.6,dist:.2,gen:{size:1,crackle:1,place:1}},wind:{on:true,vol:.3,dist:.5,gen:{strength:1,place:2}}},
  '秋の夜長':{insects:{on:true,vol:.7,dist:.3,gen:{kind:0,density:1}},stream:{on:true,vol:.4,dist:.6,gen:{flow:1,perspective:1}},wind:{on:true,vol:.2,dist:.6,gen:{strength:0,place:0}}},
  'キャンプ':{fire:{on:true,vol:.8,dist:.15,gen:{size:1,crackle:1,place:0}},stream:{on:true,vol:.5,dist:.4,gen:{flow:1,perspective:0}},insects:{on:true,vol:.35,dist:.5,gen:{kind:1,density:0}}},
+ '朝の森':{birds:{on:true,vol:.7,dist:.3,gen:{kind:0,density:1}},stream:{on:true,vol:.45,dist:.5,gen:{flow:1,perspective:1}},wind:{on:true,vol:.25,dist:.5,gen:{strength:0,place:0}}},
+ '夏の昼下がり':{insects:{on:true,vol:.6,dist:.4,gen:{kind:5,density:1}},wind:{on:true,vol:.35,dist:.4,gen:{strength:0,place:1}},stream:{on:true,vol:.4,dist:.5,gen:{flow:1,perspective:1}}},
  '森のせせらぎ':{stream:{on:true,vol:.8,dist:.2,gen:{flow:2,perspective:0}},wind:{on:true,vol:.3,dist:.5,gen:{strength:0,place:0}},insects:{on:true,vol:.25,dist:.6,gen:{kind:3,density:0}}},
  '嵐':{waves:{on:true,vol:.9,dist:.3,gen:{size:3,shore:2}},wind:{on:true,vol:.8,dist:.3,gen:{strength:3,place:0}},rain:{on:true,vol:.8,dist:.2,gen:{amount:3,surface:0,thunder:1}}}
 };
@@ -178,6 +180,7 @@ function setSource(id){ // 0.5秒ほどで切り替える
  const r=RT[id],dsp=S.L[id].src==='dsp',t=ctx.currentTime;
  if(dsp)dspEngine(id);
  r.aiG.gain.setTargetAtTime(dsp?0:1,t,.15);const k=dsp?NatureDSP.trim(id,S.L[id].gen):0,cur=r.dspG.gain.value;
+ r.post.gain.setTargetAtTime(NatureDSP.post(id,S.L[id].gen),t,.15);
  r.dspG.gain.setTargetAtTime(k,t,id==='waves'&&cur>.01&&k>cur?4:.15)} // 波を小さくしたとき、砕けている途中の大波まで持ち上げないよう、補正はゆっくり上げる
 function dspTick(){
  if(!playing)return;const now=ctx.currentTime,ahead=document.hidden?.4:.35;
@@ -230,7 +233,7 @@ function build(){
    <div class="prog" id="pg-${l.id}" hidden><i></i></div></div>
   <details><summary>プロンプト</summary><p id="pr-${l.id}"></p></details></section>`).join('');
  $('chips').innerHTML=Object.keys(PRESETS).map(k=>`<button type="button" data-p="${esc(k)}">${esc(k)}</button>`).join('');
- SCHEMA.forEach(l=>{const ch=chain(ctx,B.m,B.rv),aiG=ctx.createGain(),dspG=ctx.createGain();dspG.gain.value=0;const lm=NatureDSP.limit(ctx);aiG.connect(ch.inp);dspG.connect(lm.in);lm.out.connect(ch.inp);RT[l.id]={st:'none',ch,aiG,dspG}})}
+ SCHEMA.forEach(l=>{const ch=chain(ctx,B.m,B.rv),aiG=ctx.createGain(),dspG=ctx.createGain(),post=ctx.createGain();dspG.gain.value=0;const lm=NatureDSP.limit(ctx);aiG.connect(ch.inp);dspG.connect(lm.in);lm.out.connect(post);post.connect(ch.inp);RT[l.id]={st:'none',ch,aiG,dspG,post}})}
 function syncAll(){
  SCHEMA.forEach(l=>{const o=S.L[l.id];$(l.id+'-on').checked=o.on;MIX.forEach(m=>{$(`${l.id}-${m.id}`).value=o[m.id];$(`${l.id}-${m.id}-o`).textContent=fmtMix(m.id,o[m.id])});
   document.querySelectorAll(`#c-${l.id} .seg button[data-p]`).forEach(b=>b.setAttribute('aria-checked',String(o.gen[b.dataset.p]===+b.dataset.i)));

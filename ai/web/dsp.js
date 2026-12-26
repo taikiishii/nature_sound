@@ -453,7 +453,7 @@ const MAP={
   note:()=>''},
  fire:{type:'fire',p:g=>({power:[.3,.55,.85][g.size],crackle:[.25,.5,.85][g.crackle],pop:[.15,.3,.55][g.crackle],place:['屋外','暖炉'][g.place]}),
   note:()=>''},
- birds:{type:'bird',p:g=>({kinds:[MORNING,['ウグイス'],['カッコウ'],['シジュウカラ'],['キジバト'],['フクロウ']][g.kind],count:[1,4][g.density]}),note:()=>''},
+ birds:{type:'bird',p:g=>({kinds:[MORNING,['ウグイス'],['カッコウ'],['シジュウカラ'],['キジバト'],['フクロウ']][g.kind],count:[g.kind?1:2,4][g.density]}),note:()=>''},
  stream:{type:'brook',p:g=>({level:g.flow,far:g.perspective===1}),
   note:()=>''}
 };
@@ -492,6 +492,8 @@ const TABLE={birds:['kind','density',[[-20,-20]]], // 鳥は間をあけて鳴�
 const TARGET_DB=-20;
 const GUST_DB={wind:3}; // 風は突風の当たり方で平均音量が数 dB 変わるので、一定の風で測る（calibrate.html の steady）。突風で平均が上がるぶんをここで引く
 const level=(id,i,j)=>{const m=TABLE[id][2];return Math.pow(10,(TARGET_DB-(GUST_DB[id]||0)-lerpAt(m.map(r=>lerpAt(r,j)),i))/20)}; // 表の i 行 j 列（途中の値も可）の音量補正
+// 間をあけて鳴く鳥と、鋭い音のセミは、上の補正で大きくすると音割れ防止で波形がつぶれるので、足りない音量は防止回路のあとで足す（倍率）
+const post=(id,g)=>Math.pow(10,(id==='birds'?6:id==='insects'&&g.kind>3?3:0)/20);
 const trim=(id,g)=>level(id,g[TABLE[id][0]],g[TABLE[id][1]]);
 
 // 音割れ防止: 音量補正のあとに通す。0.6 まではそのまま通し、それを超えた山だけを 0.98 未満になめらかに丸める
@@ -513,12 +515,12 @@ function ticker(fn,ms){let id=0,w=null,url='';
 // OfflineAudioContext で T 秒を描画する。全部の発音を先に予約すると部品が数万個になって極端に遅いので、
 // 0.25 秒ごとに描画を止め、次の 0.25 秒ぶんだけ予約する
 function render(oc,id,g,T,dest=oc.destination){
- const m=MAP[id],p=m.p(g),tg=oc.createGain(),step=.25;tg.gain.value=trim(id,g);const lm=limit(oc);tg.connect(lm.in);lm.out.connect(dest);
+ const m=MAP[id],p=m.p(g),tg=oc.createGain(),step=.25;tg.gain.value=trim(id,g);const lm=limit(oc),pg=oc.createGain();pg.gain.value=post(id,g);tg.connect(lm.in);lm.out.connect(pg);pg.connect(dest);
  const e=create(oc).make(m.type,tg);if(e.set)e.set(p);
  const step5=t=>{for(let i=0;i<5;i++)e.tick(t+i*.05,t+(i+1)*.05,p)}; // 画面での再生と同じ 0.05 秒刻みで呼ぶ（風や火の揺れの速さが刻みに依存するため）
  step5(0);
  for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{step5(t);oc.resume()});
  return oc.startRendering()}
 
-return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,LIFE,trim};
+return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,LIFE,trim,post};
 })();
