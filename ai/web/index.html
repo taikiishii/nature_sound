@@ -47,6 +47,10 @@ input[type=range]{width:100%;height:30px;accent-color:var(--ac);margin:0;cursor:
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--ln);background:var(--bg);color:var(--ink);font-family:inherit;font-size:15px;cursor:pointer}
 .seg button[aria-checked=true]{background:var(--ac);border-color:var(--ac);color:#1d0b03;font-weight:700}
+.at{display:flex;align-items:center;gap:10px}.at>span{font-size:15px;color:var(--mu)}
+.at button{min-width:46px;min-height:44px;font-size:16px}
+.at button[aria-pressed=true]{background:var(--ac2);border-color:var(--ac2);color:#241500;font-weight:700}
+#at-note{flex:1 1 280px;margin:0;font-size:14px;color:var(--ac2)}
 .note{margin:0;font-size:13px;color:var(--ac2)}
 .src{margin-bottom:2px}
 .st{margin-top:6px;border-top:1px solid var(--ln);padding-top:10px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
@@ -75,7 +79,7 @@ footer p{margin:0 0 6px;max-width:80ch}
 <header class="wrap">
   <div class="hd">
     <h1>AI 環境音ミキサー</h1>
-    <p>選んだ条件で Stable Audio 3 が 60秒のループ素材を作り、重ねて連続再生します。生成済みの組み合わせはすぐに切り替わり、音量・距離・広がりは再生成なしで変わります。音の種類ごとに「AI生成」と「合成音」（ブラウザ版と同じ仕組み）を切り替えて聞き比べられます。</p>
+    <p>選んだ条件で Stable Audio 3 が 60秒のループ素材を作り、重ねて連続再生します。生成済みの組み合わせはすぐに切り替わり、音量・距離・広がりは再生成なしで変わります。季節と時間帯を選ぶと、その時に鳴く鳥と虫に切り替わります。音の種類ごとに「AI生成」と「合成音」（ブラウザ版と同じ仕組み）を切り替えて聞き比べられます。</p>
   </div>
   <div class="pl">
     <span id="stat" aria-live="polite">停止中</span>
@@ -85,6 +89,9 @@ footer p{margin:0 0 6px;max-width:80ch}
 <div class="wrap" id="banner" aria-live="polite"></div>
 
 <div class="wrap bar">
+  <div class="at"><span id="l-season">季節</span><div class="seg" role="group" aria-labelledby="l-season" id="season"></div></div>
+  <div class="at"><span id="l-time">時間帯</span><div class="seg" role="group" aria-labelledby="l-time" id="time"></div></div>
+  <p id="at-note" aria-live="polite"></p>
   <div class="chips" id="chips" role="group" aria-label="プリセット"></div>
   <div class="mst">
     <div class="row"><label for="master">全体の音量</label><input type="range" id="master" min="0" max="1" step="0.01"><output id="master-o"></output></div>
@@ -113,32 +120,47 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='nature-sound-ai-v1';
 const MIX=[{id:'vol',name:'音量',min:0,max:1,step:.01},{id:'dist',name:'距離',min:0,max:1,step:.01},{id:'width',name:'広がり',min:0,max:1.5,step:.01}];
-// プリセット: 生成用パラメータは選択肢の番号（ai/layers.py の順）
+const SEASONS=['春','夏','秋','冬'],TIMES=['朝','昼','夕','夜'];
+// 季節と時間帯に合う鳥と虫（表示名は ai/layers.py のもの）。1枚のカードで鳴らせるのは1種類なので、その時の代表を選ぶ。根拠はブラウザ版の「おまかせ」（dsp.js の LIFE）と同じ
+const LIFE={
+ '春':{'朝':['朝の森'],'昼':['ウグイス'],'夕':['キジバト'],'夜':['フクロウ']},
+ '夏':{'朝':['カッコウ','ミンミンゼミ'],'昼':['ウグイス','アブラゼミ'],'夕':[null,'ヒグラシ'],'夜':['フクロウ','コオロギ']},
+ '秋':{'朝':['シジュウカラ'],'昼':['キジバト','コオロギ'],'夕':[null,'コオロギ'],'夜':[null,'秋の虫の合奏']},
+ '冬':{'朝':['シジュウカラ'],'昼':['シジュウカラ'],'夕':[],'夜':['フクロウ']}};
+const MANY=['朝の森','秋の虫の合奏','ヒグラシ','アブラゼミ','ミンミンゼミ']; // 数を「たくさん」にする種類。ほかは「少し」
+// プリセット: 生成用パラメータは選択肢の番号（ai/layers.py の順）。at は季節と時間帯
 const PRESETS={
- '海辺の夜':{waves:{on:true,vol:.8,dist:.3,gen:{size:1,shore:0}},wind:{on:true,vol:.35,dist:.4,gen:{strength:0,place:1}},insects:{on:true,vol:.4,dist:.5,gen:{kind:2,density:0}}},
- '雨の山小屋':{rain:{on:true,vol:.8,dist:.2,gen:{amount:2,surface:1,thunder:0}},fire:{on:true,vol:.6,dist:.2,gen:{size:1,crackle:1,place:1}},wind:{on:true,vol:.3,dist:.5,gen:{strength:1,place:2}}},
- '秋の夜長':{insects:{on:true,vol:.7,dist:.3,gen:{kind:0,density:1}},stream:{on:true,vol:.4,dist:.6,gen:{flow:1,perspective:1}},wind:{on:true,vol:.2,dist:.6,gen:{strength:0,place:0}}},
- 'キャンプ':{fire:{on:true,vol:.8,dist:.15,gen:{size:1,crackle:1,place:0}},stream:{on:true,vol:.5,dist:.4,gen:{flow:1,perspective:0}},insects:{on:true,vol:.35,dist:.5,gen:{kind:1,density:0}}},
- '朝の森':{birds:{on:true,vol:.7,dist:.3,gen:{kind:0,density:1}},stream:{on:true,vol:.45,dist:.5,gen:{flow:1,perspective:1}},wind:{on:true,vol:.25,dist:.5,gen:{strength:0,place:0}}},
- '夏の昼下がり':{insects:{on:true,vol:.6,dist:.4,gen:{kind:5,density:1}},wind:{on:true,vol:.35,dist:.4,gen:{strength:0,place:1}},stream:{on:true,vol:.4,dist:.5,gen:{flow:1,perspective:1}}},
- '森のせせらぎ':{stream:{on:true,vol:.8,dist:.2,gen:{flow:2,perspective:0}},wind:{on:true,vol:.3,dist:.5,gen:{strength:0,place:0}},insects:{on:true,vol:.25,dist:.6,gen:{kind:3,density:0}}},
- '嵐':{waves:{on:true,vol:.9,dist:.3,gen:{size:3,shore:2}},wind:{on:true,vol:.8,dist:.3,gen:{strength:3,place:0}},rain:{on:true,vol:.8,dist:.2,gen:{amount:3,surface:0,thunder:1}}}
+ '海辺の夜':{at:['秋','夜'],waves:{on:true,vol:.8,dist:.3,gen:{size:1,shore:0}},wind:{on:true,vol:.35,dist:.4,gen:{strength:0,place:1}},insects:{on:true,vol:.4,dist:.5,gen:{kind:2,density:0}}},
+ '雨の山小屋':{at:['秋','夜'],rain:{on:true,vol:.8,dist:.2,gen:{amount:2,surface:1,thunder:0}},fire:{on:true,vol:.6,dist:.2,gen:{size:1,crackle:1,place:1}},wind:{on:true,vol:.3,dist:.5,gen:{strength:1,place:2}}},
+ '秋の夜長':{at:['秋','夜'],insects:{on:true,vol:.7,dist:.3,gen:{kind:0,density:1}},stream:{on:true,vol:.4,dist:.6,gen:{flow:1,perspective:1}},wind:{on:true,vol:.2,dist:.6,gen:{strength:0,place:0}}},
+ 'キャンプ':{at:['夏','夜'],fire:{on:true,vol:.8,dist:.15,gen:{size:1,crackle:1,place:0}},stream:{on:true,vol:.5,dist:.4,gen:{flow:1,perspective:0}},insects:{on:true,vol:.35,dist:.5,gen:{kind:1,density:0}}},
+ '朝の森':{at:['春','朝'],birds:{on:true,vol:.7,dist:.3,gen:{kind:0,density:1}},stream:{on:true,vol:.45,dist:.5,gen:{flow:1,perspective:1}},wind:{on:true,vol:.25,dist:.5,gen:{strength:0,place:0}}},
+ '夏の昼下がり':{at:['夏','昼'],insects:{on:true,vol:.6,dist:.4,gen:{kind:5,density:1}},wind:{on:true,vol:.35,dist:.4,gen:{strength:0,place:1}},stream:{on:true,vol:.4,dist:.5,gen:{flow:1,perspective:1}}},
+ '森のせせらぎ':{at:['夏','夕'],stream:{on:true,vol:.8,dist:.2,gen:{flow:2,perspective:0}},wind:{on:true,vol:.3,dist:.5,gen:{strength:0,place:0}},insects:{on:true,vol:.25,dist:.6,gen:{kind:3,density:0}}},
+ '嵐':{at:['夏','夜'],waves:{on:true,vol:.9,dist:.3,gen:{size:3,shore:2}},wind:{on:true,vol:.8,dist:.3,gen:{strength:3,place:0}},rain:{on:true,vol:.8,dist:.2,gen:{amount:3,surface:0,thunder:1}}}
 };
 
 let SCHEMA=[],S=null,playing=false,endAt=0,iv=null;
 const RT={}; // 音の種類ごとの実行時状態
 
 /* ---------- 状態 ---------- */
-function def(){const L={};SCHEMA.forEach(l=>{const g={};l.gen.forEach(p=>g[p.id]=p.default);L[l.id]={on:false,vol:.7,dist:.3,width:1,gen:g,src:'ai'}});return{master:.8,timer:0,preset:'',L}}
+function def(){const L={};SCHEMA.forEach(l=>{const g={};l.gen.forEach(p=>g[p.id]=p.default);L[l.id]={on:false,vol:.7,dist:.3,width:1,gen:g,src:'ai'}});return{master:.8,timer:0,preset:'',season:null,time:null,L}}
 function merge(d){const s=def();if(!d||typeof d!=='object')return null;
  ['master','timer'].forEach(k=>{if(typeof d[k]==='number')s[k]=d[k]});if(typeof d.preset==='string')s.preset=d.preset;
+ if(SEASONS.includes(d.season)&&TIMES.includes(d.time)){s.season=d.season;s.time=d.time}else if(PRESETS[s.preset])[s.season,s.time]=PRESETS[s.preset].at; // 季節のない旧版の設定
  SCHEMA.forEach(l=>{const x=d.L&&d.L[l.id],o=s.L[l.id];if(!x)return;if(typeof x.on==='boolean')o.on=x.on;
   ['vol','dist','width'].forEach(k=>{if(typeof x[k]==='number')o[k]=x[k]});if(x.src==='ai'||x.src==='dsp')o.src=x.src;
   l.gen.forEach(p=>{const v=x.gen&&x.gen[p.id];if(Number.isInteger(v)&&v>=0&&v<p.options.length)o.gen[p.id]=v})});return s}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
 function applyPreset(k){const s=def(),P=PRESETS[k];SCHEMA.forEach(l=>{const o=s.L[l.id],p=P[l.id];if(p){Object.assign(o,p,{gen:Object.assign(o.gen,p.gen)})}if(S)o.src=S.L[l.id].src}); // 音源（AI/合成音）の選択はプリセットで変えない
- s.master=S?S.master:.8;s.timer=S?S.timer:0;s.preset=k;return s}
+ s.master=S?S.master:.8;s.timer=S?S.timer:0;s.preset=k;[s.season,s.time]=P.at;return s}
+// 季節・時間帯を選ぶ。鳥と虫を、その時に鳴く種類に切り替える（いなければオフ）。もう一方が未選択なら、いまの日時から決める
+function setAt(k,v){const d=new Date(),m=d.getMonth(),h=d.getHours();
+ S.season=S.season||SEASONS[Math.floor(((m+10)%12)/3)];S.time=S.time||(h<4||h>=19?'夜':h<10?'朝':h<16?'昼':'夕');S[k]=v;S.preset='';
+ ['birds','insects'].forEach((id,i)=>{const l=SCHEMA.find(x=>x.id===id),n=LIFE[S.season][S.time][i],o=S.L[id];if(!l||!o)return;
+  const kind=n?l.gen.find(p=>p.id==='kind').options.indexOf(n):-1;o.on=kind>=0;if(kind>=0)Object.assign(o.gen,{kind,density:MANY.includes(n)?1:0})});
+ save();syncAll();refresh('birds');refresh('insects')}
 
 /* ---------- API ---------- */
 async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});if(!r.ok)throw new Error((await r.text())||r.status);return r.json()}
@@ -232,6 +254,7 @@ function build(){
    <button class="btn" type="button" data-act="redo" data-l="${l.id}" id="redo-${l.id}" hidden>作り直す</button>
    <div class="prog" id="pg-${l.id}" hidden><i></i></div></div>
   <details><summary>プロンプト</summary><p id="pr-${l.id}"></p></details></section>`).join('');
+ [['season',SEASONS],['time',TIMES]].forEach(([k,a])=>$(k).innerHTML=a.map(x=>`<button type="button" data-v="${x}">${x}</button>`).join(''));
  $('chips').innerHTML=Object.keys(PRESETS).map(k=>`<button type="button" data-p="${esc(k)}">${esc(k)}</button>`).join('');
  SCHEMA.forEach(l=>{const ch=chain(ctx,B.m,B.rv),aiG=ctx.createGain(),dspG=ctx.createGain(),post=ctx.createGain();dspG.gain.value=0;const lm=NatureDSP.limit(ctx);aiG.connect(ch.inp);dspG.connect(lm.in);lm.out.connect(post);post.connect(ch.inp);RT[l.id]={st:'none',ch,aiG,dspG,post}})}
 function syncAll(){
@@ -240,6 +263,8 @@ function syncAll(){
   document.querySelectorAll(`#c-${l.id} .seg button[data-src]`).forEach(b=>b.setAttribute('aria-checked',String(o.src===b.dataset.src)));
   const r=RT[l.id];if(r.dsp&&r.dsp.set)r.dsp.set(dspP(l.id));setSource(l.id);
   r.ch.set(o,true);paint(l.id)});
+ ['season','time'].forEach(k=>[...$(k).children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===S[k]))));
+ if(S.season){const[b,g]=LIFE[S.season][S.time];$('at-note').textContent=`${S.season}の${S.time==='夕'?'夕方':S.time}に合う種類 — 鳥: ${b||'なし'}、虫: ${g||'なし'}`}else $('at-note').textContent='季節か時間帯を選ぶと、その時に鳴く鳥と虫に切り替わります';
  $('master').value=S.master;$('master-o').textContent=Math.round(S.master*100)+'%';$('timer').value=String(S.timer);
  document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.p===S.preset)))}
 function paint(id){
@@ -314,6 +339,7 @@ function bind(){
   o[k]=k==='on'?e.target.checked:parseFloat(e.target.value);if(k!=='on')$(`${id}-${k}-o`).textContent=fmtMix(k,o[k]);
   RT[id].ch.set(o,true);S.preset='';save();paint(id);document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed','false'))});
  $('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S=applyPreset(b.dataset.p);save();syncAll();SCHEMA.forEach(l=>refresh(l.id))});
+ ['season','time'].forEach(k=>$(k).addEventListener('click',e=>{const b=e.target.closest('button');if(b)setAt(k,b.dataset.v)}));
  $('master').addEventListener('input',e=>{S.master=parseFloat(e.target.value);$('master-o').textContent=Math.round(S.master*100)+'%';if(playing)B.m.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.1);save()});
  $('timer').addEventListener('change',e=>{S.timer=+e.target.value;if(playing)endAt=S.timer?Date.now()+S.timer*60000:0;save();status()});
  $('play').addEventListener('click',()=>playing?stop():play());
