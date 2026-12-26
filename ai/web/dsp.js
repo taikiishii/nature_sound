@@ -283,16 +283,29 @@ function create(c){
    const wv=h=>c.createPeriodicWave(new Float32Array(h.length+1),Float32Array.from([0,...h]),{disableNormalization:true});
    const VO={ // f: 基本の音程（Hz）、h: 倍音の強さ、am: 翅の動きによる細かな震え [回/秒, 深さ]
     'スズムシ':{f:5000,h:[1,.3,.04],am:[20,.35]},'エンマコオロギ':{f:3000,h:[1,.22,.07]},'カンタン':{f:3000,h:[1,.12,.03],lv:.45},
-    'ウマオイ':{noise:11500,lv:.5},'ヒグラシ':{f:2326,h:[.3,1,.35,.25]}};
+    'ウマオイ':{noise:11500,lv:.5},'ヒグラシ':{f:2326,h:[.3,1,.35,.25]},
+    // 大きなセミは、腹の膜を毎秒 rate 回はじく音が体の空洞で響く。res: 響きの高さ（Hz）、bands: その倍率・鋭さ・強さ、same: 毎回の音のそろい方（低いほどザラつく）、odd: 1回おきの強弱、hits: 膜のひだが順に鳴る細かい打撃 [秒, 強さ]
+    'アブラゼミ':{rate:208,ring:.004,res:5800,same:.45,odd:.7,bands:[[1,5,1],[.86,7,.8],[1.3,3,.3],[2.3,2.5,.35]],am:[14.7,.22],lv:.45},
+    'ミンミンゼミ':{rate:168,ring:.0009,hits:[[0,1],[.0011,.6],[.0025,.85],[.0036,.6],[.0048,.55]],res:4600,same:.95,jit:.06,odd:1,cut:5400,bands:[[1,5,1],[.82,5,.55],[1.4,4,.12]],lv:.55}};
+   const PB={},pulses=sp=>PB[sp]=PB[sp]||(()=>{const V=VO[sp],sr=c.sampleRate,n=Math.round(V.rate*3),b=c.createBuffer(1,Math.round(n/V.rate*sr),sr),d=b.getChannelData(0),H=V.hits||[[0,1]],L=Math.floor(sr*(V.ring*4+H[H.length-1][0])),nz=()=>{const q=new Float32Array(L);H.forEach(([t,a])=>{for(let i=Math.floor(t*sr);i<L;i++)q[i]+=a*gauss()*Math.exp(-(i/sr-t)/V.ring)});return q};
+     // 膜をはじく音の列（3 秒の輪）。波形 T を少しずつ変え、特定の高さの縞が残らないようにする。輪の終わりは始まりの波形に寄せて、継ぎ目の飛びをなくす
+     let T=nz();for(let k=0;k<40;k++){const q=nz();T=T.map((v,i)=>.985*v+.173*q[i])}const T0=T.slice();
+     for(let k=0;k<n;k++){const q=nz(),nz1=nz(),x=Math.max(0,1-(n-k)/60),a=(k%2?V.odd:1)*(1+.12*gauss()),o0=Math.floor((k+(1-V.same)*(V.jit||.12)*gauss())*sr/V.rate)+d.length;
+      for(let i=0;i<L;i++){T[i]=.985*T[i]+.173*q[i];const w=Math.sqrt(1-x*x)*T[i]+x*T0[i];d[(o0+i)%d.length]+=a*(V.same*w+(1-V.same)*nz1[i])}}return b})();
    function mkBug(sp,i){const V=VO[sp],env=G(0),am=G(1),lp=F('lowpass',14000,.5),pn=c.createStereoPanner(),r=i===0?rr(1,1.4):i===1?rr(1.6,2.4):Math.sqrt(6+R()*30),lv=G(.5*(V.lv||1)/r),ends=[]; // r: 距離。1匹は近く、ほかは遠く（最大6m。遠いほど小さく、高い音が草に吸われる）
-    lp.frequency.value=16000/Math.pow(r,.45);pn.pan.value=rr(-.9,.9);let osc=null;const f=(V.f||0)*rr(.96,1.04);
+    lp.frequency.value=16000/Math.pow(r,.45);pn.pan.value=rr(-.9,.9);let osc=null,rate=null,res=null;const f=(V.f||0)*rr(.96,1.04),tune=rr(.95,1.05);
     if(V.noise){const n=src('white'),bz=c.createOscillator(),bd=G(.45);bz.type='sawtooth';bz.frequency.value=rr(70,90);chain(bz,bd);bd.connect(am.gain);am.gain.value=.55;bz.start();
      chain(n,F('bandpass',V.noise*rr(.95,1.05),2.2),am,env);ends.push(n,bz)}
+    else if(V.rate){const s=c.createBufferSource();s.buffer=pulses(sp);s.loop=true;s.start(0,R()*2.9);ends.push(s);rate=s.playbackRate;rate.value=tune;
+     res=V.bands.map(([k,Q,g])=>{const b=F('bandpass',V.res*k*tune,Q);chain(s,b,G(g*Math.sqrt(Q)),am);return[b.frequency,k*tune]});
+     const jn=src('white'),jf=F('lowpass',14,.5),ja=G(7),jr=G(.15);chain(jn,jf);jf.connect(ja);ja.connect(am.gain);jf.connect(jr);jr.connect(rate);ends.push(jn); // 生き物らしい不規則な揺れ（強さ 約1割、はじく速さ 約0.2%）
+     const hp=F('highpass',V.res*.74*tune,.9);res.push([hp.frequency,.74*tune]); // 響きより低い側を削る。響きと一緒に動くので、「ミ」で口が開いたように聞こえる
+     chain(am,hp,F('lowpass',V.cut||16000,.7),env)} // 帯が狭いほど通る音が減るぶんを √Q で戻す
     else{osc=c.createOscillator();osc.setPeriodicWave(wv(V.h));osc.frequency.value=f;osc.start();chain(osc,am,env);
-     const jn=src('white'),jf=F('lowpass',150,.5),jm=G(f*.2),ja=G(4);chain(jn,jf,jm);jm.connect(osc.frequency);jf.connect(ja);ja.connect(am.gain);ends.push(osc,jn); // 翅の歯が擦れるむら（音程 約0.5%、強さ 約1割の不規則な揺れ）
-     if(V.am){const l=c.createOscillator(),d=G(V.am[1]);l.frequency.value=V.am[0]*rr(.92,1.08);am.gain.value=1-V.am[1];chain(l,d);d.connect(am.gain);l.start();ends.push(l)}}
+     const jn=src('white'),jf=F('lowpass',150,.5),jm=G(f*.2),ja=G(4);chain(jn,jf,jm);jm.connect(osc.frequency);jf.connect(ja);ja.connect(am.gain);ends.push(osc,jn)} // 翅の歯が擦れるむら（音程 約0.5%、強さ 約1割の不規則な揺れ）
+    if(V.am){const l=c.createOscillator(),d=G(V.am[1]);l.frequency.value=V.am[0]*rr(.92,1.08);am.gain.value=1-V.am[1];chain(l,d);d.connect(am.gain);l.start();ends.push(l)}
     chain(env,lp,pn,lv,o.bus);
-    return{sp,env:env.gain,osc,f,left:0,sp0:rr(.93,1.07),nx:0,stop(){const t=c.currentTime;env.gain.cancelScheduledValues(t);env.gain.setTargetAtTime(0,t,.02);ends.forEach(x=>x.stop(t+.3))}}}
+    return{sp,env:env.gain,osc,rate,tune,tone:(hz,t,k)=>res.forEach(([p,m])=>p.setTargetAtTime(hz*m,t,k)),f,left:0,sp0:rr(.93,1.07),nx:0,stop(){const t=c.currentTime;env.gain.cancelScheduledValues(t);env.gain.setTargetAtTime(0,t,.02);ends.forEach(x=>x.stop(t+.3))}}}
    const pulse=(e,t,a,len,floor=0,at=.004,rel=.01)=>{e.setTargetAtTime(a,t,at);e.setTargetAtTime(floor,t+len,rel)};
    // 1節ぶんを予約し、次の節までの秒数を返す
    const SONG={
@@ -316,13 +329,25 @@ function create(c){
     'ヒグラシ'(b,t,u){const e=b.env,q=b.osc.frequency,D=rr(3.8,5.5)*u,f0=b.f; // 「カナカナカナ…」: 音程が約1割下がり、間隔が 0.08→0.13秒に延び、弱まっていく
      let s=0,j=0;while(s<D){const x=s/D,P=(.08+.05*x)*u,f=f0*(1-.09*x),a=Math.min(1,.12+.2*j)*Math.pow(10,-14*x*x/20)*rr(.88,1);
       q.setValueAtTime(f*.965,t+s);q.linearRampToValueAtTime(f,t+s+.016);pulse(e,t+s,a,P*.42,a*.18,.005,.012);s+=P*rr(.97,1.03);j++}
-     e.setTargetAtTime(0,t+s,.08);return s+rr(2.5,9)}};
+     e.setTargetAtTime(0,t+s,.08);return s+rr(2.5,9)},
+    'アブラゼミ'(b,t){const e=b.env; // 「ジッ、ジッ…」と始まり、4 秒ほどで高く大きくなって「ジリジリ」と 20 秒前後続き、最後は途切れて終わる
+     if(b.left<=0){const n=Math.floor(rr(2,5)),P=rr(.5,.7);b.tone(5100,t,.02);for(let i=0;i<n;i++)pulse(e,t+i*P,.16,.045,.02,.006,.02);b.left=Math.floor(rr(14,26));b.up=0;return n*P}
+     b.up++;b.left--;const x=Math.min(1,b.up/4.5);b.tone(5100+700*x+rr(-60,60),t,.5);b.rate.setTargetAtTime(b.tune*(.9+.1*x)*rr(.985,1.015),t,.4);
+     if(b.left>0){e.setTargetAtTime((.25+.75*x)*rr(.92,1),t,.5);return 1}
+     const m=Math.floor(rr(3,7));e.setTargetAtTime(.5,t,.3);e.setTargetAtTime(0,t+.8,.05);for(let i=0;i<m;i++)pulse(e,t+1+i*.32,.35*(1-i/m),.12,0,.01,.03);b.tone(5000,t+.8,.2);return 1.2+m*.32+rr(2,10)},
+    'ミンミンゼミ'(b,t,u){const e=b.env,n=Math.floor(rr(4,9)),q=b.rate,sp=(x,s,k)=>q.setTargetAtTime(b.tune*x,s,k);let s=t+rr(.7,1.1)*u; // 「ミーン・ミンミンミン・ミーー」
+     q.setTargetAtTime(b.tune*.55,t,.005);b.tone(4150,t,.02);e.setTargetAtTime(.2,t,.15);sp(.92,t+.04,.45*u);b.tone(4550,t+.2,.25);e.setTargetAtTime(.48,t+.2,.3); // 低い震えから上がっていく
+     e.setTargetAtTime(.27,s,.08);b.tone(3400,s,.09);sp(.98,s,.1);s+=.3*u;
+     for(let i=0;i<n;i++){const last=i===n-1,k=1-.07*Math.pow(i/n,2)+rr(-.008,.008),H=rr(.19,.27)*u,A=rr(.8,1)*(i?1:.85); // 「ミ」は口を開くようにふくらみ、「ン」は口を閉じて余韻のように弱まる。終わりに向けて少しずつ下がる
+      sp(k*.985,s-.03,.03);sp(k,s+.06,.05);b.tone(4100*k,s-.02,.02);b.tone(rr(4500,4750)*k,s+.03,.05);e.setTargetAtTime(.62*A,s-.01,.018);e.setTargetAtTime(A,s+.05,.055);
+      s+=H;b.tone(3950*k,s-.02,.05);e.setTargetAtTime(.5*A,s,.035);if(last)break;
+      const N=Math.max(.24,rr(.3,.37))*u;b.tone(3350*k,s+.05,.06);e.setTargetAtTime(.36*A,s+.06,.05);e.setTargetAtTime(.2,s+.12,.13);s+=N}
+     const D=rr(1.1,1.9)*u;b.tone(3400,s+.05,.16);e.setTargetAtTime(.36,s+.06,.12);sp(.85,s+.1,.3*u);sp(.62,s+.5*u,.45*u);e.setTargetAtTime(.2,s+.5*u,.35);e.setTargetAtTime(0,s+D,.16);return s-t+D+.3+rr(1.2,6)}};
    const CAST={'混合':['エンマコオロギ','スズムシ','カンタン','エンマコオロギ','ウマオイ','スズムシ']};
-   o.set=p=>{if(o.kind!==p.kind){o.ins.forEach(b=>b.stop());o.ins=[];o.kind=p.kind}
-    const cast=CAST[p.kind]||[p.kind];
+   o.set=p=>{const cast=p.cast||CAST[p.kind]||[p.kind],key=cast.join();if(o.key!==key){o.ins.forEach(b=>b.stop());o.ins=[];o.key=key}
     while(o.ins.length<p.count)o.ins.push(mkBug(cast[o.ins.length%cast.length],o.ins.length));
     while(o.ins.length>p.count)o.ins.pop().stop();
-    wet.gain.setTargetAtTime(p.kind==='ヒグラシ'?.4:.12,c.currentTime,.2)};
+    wet.gain.setTargetAtTime(cast[0]==='ヒグラシ'?.4:/ゼミ/.test(cast[0])?.25:.12,c.currentTime,.2)};
    o.tick=(t0,t1,p)=>{o.ins.forEach((b,i)=>{if(!(b.nx>=t0))b.nx=t0+(i?rr(.2,4):rr(0,.4));while(b.nx<t1)b.nx+=SONG[b.sp](b,b.nx,b.sp0/p.tempo)})};
    return o},
 
@@ -408,6 +433,14 @@ function create(c){
 /* AI 版の条件（選択肢の番号）を、合成音のパラメータに置き換える。
    合成音で表せない条件は近い設定で代用し、note() がその説明を返す（表せる条件なら空文字）。 */
 const MORNING=['ウグイス','シジュウカラ','キジバト','カッコウ']; // 鳥の「混合」
+// 季節と時間帯ごとに鳴く鳥と虫。前にあるものから順に加わる。根拠は README の参考資料
+const LIFE={
+ '春':{'朝':{bird:MORNING,bug:[]},'昼':{bird:['ウグイス','シジュウカラ','キジバト'],bug:[]},'夕':{bird:['キジバト'],bug:[]},'夜':{bird:['フクロウ'],bug:[]}},
+ '夏':{'朝':{bird:['カッコウ','ウグイス','キジバト'],bug:['ミンミンゼミ','ヒグラシ']},'昼':{bird:['ウグイス','カッコウ','キジバト'],bug:['ミンミンゼミ','アブラゼミ']},
+  '夕':{bird:[],bug:['ヒグラシ','ヒグラシ','ヒグラシ','アブラゼミ']},'夜':{bird:['フクロウ'],bug:['エンマコオロギ','ウマオイ','スズムシ']}},
+ '秋':{'朝':{bird:['シジュウカラ','キジバト'],bug:[]},'昼':{bird:['シジュウカラ','キジバト'],bug:['エンマコオロギ']},'夕':{bird:[],bug:['エンマコオロギ']},
+  '夜':{bird:[],bug:['エンマコオロギ','スズムシ','カンタン','エンマコオロギ','ウマオイ','スズムシ']}},
+ '冬':{'朝':{bird:['シジュウカラ'],bug:[]},'昼':{bird:['シジュウカラ'],bug:[]},'夕':{bird:[],bug:[]},'夜':{bird:['フクロウ'],bug:[]}}};
 const MAP={
  waves:{type:'wave',p:g=>({size:[.15,.45,.75,1][g.size],period:[7,9,8.5,7.5][g.size],shore:['砂浜','小石の浜','岩場'][g.shore]}),
   note:()=>''},
@@ -416,7 +449,7 @@ const MAP={
  rain:{type:'rain',p:g=>({amount:[.25,.5,.75,1][g.amount],drop:[.3,.45,.6,.75][g.amount],surface:['葉っぱ','トタン屋根','窓ガラス','テント'][g.surface],thunder:g.thunder?1/trim('rain',g):0}), // 雷の大きさは雨の強さによらず一定にするので、音量補正のぶんを先に打ち消す
  
   note:()=>''},
- insects:{type:'bug',p:g=>({kind:['スズムシ','エンマコオロギ','混合','ヒグラシ'][g.kind],count:g.kind===3?[2,6][g.density]:[3,10][g.density],tempo:1}),
+ insects:{type:'bug',p:g=>({kind:['スズムシ','エンマコオロギ','混合','ヒグラシ','アブラゼミ','ミンミンゼミ'][g.kind],count:g.kind>=3?[2,6][g.density]:[3,10][g.density],tempo:1}),
   note:()=>''},
  fire:{type:'fire',p:g=>({power:[.3,.55,.85][g.size],crackle:[.25,.5,.85][g.crackle],pop:[.15,.3,.55][g.crackle],place:['屋外','暖炉'][g.place]}),
   note:()=>''},
@@ -455,7 +488,7 @@ const TABLE={birds:['kind','density',[[-20,-20]]], // 鳥は間をあけて鳴�
  wind:['place','strength',[[-29.6,-21,-16.7,-13.7],[-18.9,-16.7,-14.5,-12.9],[-17.5,-14.7,-12.8,-11]]],
  waves:['shore','size',[[-30,-24.6,-20.1,-18.5],[-30.2,-26.4,-20.5,-18.2],[-30.7,-23.2,-21.5,-18.5]]],
  fire:['place','size',[[-17.3,-14.5,-11.8],[-16.9,-12.9,-10.6]]],
- insects:['kind','density',[[-23.7,-22.6],[-27,-25.7],[-24.5,-24.1],[-22.1,-20.4]]]};
+ insects:['kind','density',[[-23.7,-22.6],[-27,-25.7],[-24.5,-24.1],[-22.1,-20.4],[-21.5,-21.5],[-22,-22]]]};
 const TARGET_DB=-20;
 const GUST_DB={wind:3}; // 風は突風の当たり方で平均音量が数 dB 変わるので、一定の風で測る（calibrate.html の steady）。突風で平均が上がるぶんをここで引く
 const level=(id,i,j)=>{const m=TABLE[id][2];return Math.pow(10,(TARGET_DB-(GUST_DB[id]||0)-lerpAt(m.map(r=>lerpAt(r,j)),i))/20)}; // 表の i 行 j 列（途中の値も可）の音量補正
@@ -487,5 +520,5 @@ function render(oc,id,g,T,dest=oc.destination){
  for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{step5(t);oc.resume()});
  return oc.startRendering()}
 
-return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,trim};
+return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,LIFE,trim};
 })();

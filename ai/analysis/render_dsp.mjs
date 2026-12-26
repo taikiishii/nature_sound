@@ -39,7 +39,7 @@ try {
       let s='';const u=new Uint8Array(v.buffer);for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));
       return btoa(s)})()`;
     const r = await ev(expr), b64 = r.result?.result?.value;
-    if (!b64) { console.error('描画に失敗:', spec, JSON.stringify(r.result).slice(0, 300)); return }
+    if (typeof b64 !== 'string') { console.error('描画に失敗:', spec, r.result?.exceptionDetails?.exception?.description); return }
     const pcm = Buffer.from(b64, 'base64'), hd = Buffer.alloc(44);
     hd.write('RIFF', 0); hd.writeUInt32LE(36 + pcm.length, 4); hd.write('WAVE', 8); hd.write('fmt ', 12); hd.writeUInt32LE(16, 16); hd.writeUInt16LE(1, 20); hd.writeUInt16LE(2, 22);
     hd.writeUInt32LE(44100, 24); hd.writeUInt32LE(44100 * 4, 28); hd.writeUInt16LE(4, 32); hd.writeUInt16LE(16, 34); hd.write('data', 36); hd.writeUInt32LE(pcm.length, 40);

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>自然環境音ジェネレーター</title>
-<meta name="claude:search" content="波・風・雨・鳥の声・虫の声・焚き火・せせらぎの環境音をブラウザ内の信号処理でリアルタイムに合成するアプリ。各音のオン・オフと音量、雨量や風速、波の周期などのパラメータをスライダーで調整し、プリセットで情景を切り替えられる。夜の海辺と森を描いた絵が設定に合わせて変化する。アンビエント・ホワイトノイズ・睡眠用の環境音ミキサーの一種。">
+<meta name="claude:search" content="波・風・雨・鳥の声・虫の声・焚き火・せせらぎの環境音をブラウザ内の信号処理でリアルタイムに合成するアプリ。各音のオン・オフと音量、雨量や風速、波の周期などのパラメータをスライダーで調整し、プリセットで情景を切り替えられる。季節（春・夏・秋・冬）と時間帯（朝・昼・夕・夜）を選ぶと、鳴く鳥と虫、海辺と森の絵が変わる。アンビエント・ホワイトノイズ・睡眠用の環境音ミキサーの一種。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
@@ -25,6 +25,13 @@ header p{margin:10px 0 0;color:var(--mu);max-width:60ch}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--ac2);outline-offset:2px}
 .scene{display:block;width:100%;height:clamp(220px,42vw,460px);border-radius:20px;background:#071820;user-select:none}
 .bar{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;padding-top:16px;padding-bottom:6px}
+.seg{display:flex;align-items:center;gap:10px}
+.seg>span{color:var(--mu);font-size:15px}
+.seg>div{display:flex;border:1px solid var(--ln);border-radius:999px;overflow:hidden}
+.seg button{min-width:48px;min-height:44px;padding:0 12px;border:0;background:transparent;color:var(--ink);font-family:inherit;font-size:16px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ac2);color:#241500;font-weight:700}
+.seg button:focus-visible{outline-offset:-4px}
+.who{font-size:14px;color:var(--ac2);margin:2px 0 6px}
 .chips{display:flex;gap:8px;overflow-x:auto;flex:1 1 100%;padding:4px 2px}
 .chips button{flex:none;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--ln);background:transparent;color:var(--ink);font-family:inherit;font-size:15px;cursor:pointer}
 .chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -53,7 +60,22 @@ select{font-family:inherit;font-size:16px;background:var(--bg);color:var(--ink);
 footer{color:var(--mu);font-size:14px;padding-bottom:36px}
 footer a{color:var(--ac2)}
 footer p{margin:0 0 6px;max-width:75ch}
-/* scene */
+/* scene: 色は時間帯（data-t）と季節（data-s）で決まる */
+.scene{--k0:#06151c;--k1:#1b4a57;--mt:#123848;--w0:#1f5a68;--w1:#0a2a33;--b0:#3d4f4a;--b1:#26332f;--orb:#f3ead2;--ox:0px;--oy:0px;--star:1;--crat:1;--shade:#07211d;--sp:88%;--bird:#0a221d}
+.scene[data-t="朝"]{--k0:#6fa3b8;--k1:#f6cfa6;--mt:#6d8f98;--w0:#a9c2bb;--w1:#2f6673;--b0:#cdb892;--b1:#8d8063;--orb:#fff1c4;--ox:180px;--oy:112px;--star:0;--crat:0;--shade:#e8b98e;--sp:26%;--bird:#3d3428}
+.scene[data-t="昼"]{--k0:#3a8fc2;--k1:#c4e6ee;--mt:#7aa7b5;--w0:#46a3b9;--w1:#1d6580;--b0:#e3d2a4;--b1:#b9a67c;--orb:#fffbe2;--oy:-22px;--star:0;--crat:0;--shade:#fff;--sp:4%;--bird:#4a3b2a}
+.scene[data-t="夕"]{--k0:#3b3a63;--k1:#f28f52;--mt:#54465f;--w0:#c47456;--w1:#2c3450;--b0:#8a6a55;--b1:#4d403c;--orb:#ffc27a;--oy:122px;--star:.3;--crat:0;--shade:#2b2136;--sp:62%;--bird:#211a26}
+.scene{--hl:#4f9145;--lf:#3f8a3e;--pi:#2c6647}
+.scene[data-s="春"]{--hl:#7fb257;--lf:#f4b6c8;--pi:#37734c}
+.scene[data-s="秋"]{--hl:#b98a3f;--lf:#de6a2c}
+.scene[data-s="冬"]{--hl:#e3ebee;--pi:#8ca9a6}
+.scene stop{transition:stop-color 1.2s}
+.sk0{stop-color:var(--k0)}.sk1{stop-color:var(--k1)}.se0{stop-color:var(--w0)}.se1{stop-color:var(--w1)}.sa0{stop-color:var(--b0)}.sa1{stop-color:var(--b1)}.ha{stop-color:var(--orb)}
+#mt{fill:var(--mt)}#orb{transform:translate(var(--ox),var(--oy));transition:transform 1.2s}#orb>circle{fill:var(--orb)}#refl{fill:var(--orb);transform:translateX(var(--ox))}
+#crat{opacity:var(--crat)}#stars{opacity:var(--star)}#mt,#hill,#trees,#leaves,#stars,#crat{transition:fill 1.2s,opacity 1.2s}
+#hill{fill:color-mix(in srgb,var(--hl),var(--shade) var(--sp))}#trees{fill:color-mix(in srgb,var(--pi),var(--shade) var(--sp))}
+#leaves{fill:color-mix(in srgb,var(--lf),var(--shade) calc(var(--sp)*.85))}.scene[data-s="冬"] #leaves{opacity:0}
+#boughs,#branch{stroke:var(--bird)}#grass{stroke:color-mix(in srgb,var(--hl),#0a221d calc(55% + var(--sp)*.4))}
 .scene text{font:500 18px "Zen Maru Gothic",sans-serif;fill:#d9ebe7;paint-order:stroke;stroke:#071820;stroke-width:4px}
 .scene [data-id]{cursor:pointer}
 .scene .off{opacity:.28}
@@ -95,36 +117,36 @@ footer p{margin:0 0 6px;max-width:75ch}
 <div class="wrap">
   <svg id="scene" class="scene" viewBox="0 0 1200 440" preserveAspectRatio="xMidYMid slice" role="img" aria-label="夜の海辺と森の情景。各要素をクリックすると、その音のオン・オフを切り替えられる">
     <defs>
-      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#06151c"/><stop offset="1" stop-color="#1b4a57"/></linearGradient>
-      <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f5a68"/><stop offset="1" stop-color="#0a2a33"/></linearGradient>
-      <linearGradient id="sand" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d4f4a"/><stop offset="1" stop-color="#26332f"/></linearGradient>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sk0"/><stop offset="1" class="sk1"/></linearGradient>
+      <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="se0"/><stop offset="1" class="se1"/></linearGradient>
+      <linearGradient id="sand" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sa0"/><stop offset="1" class="sa1"/></linearGradient>
       <radialGradient id="glow"><stop offset="0" stop-color="#ff8a4c" stop-opacity=".55"/><stop offset="1" stop-color="#ff8a4c" stop-opacity="0"/></radialGradient>
-      <radialGradient id="halo"><stop offset="0" stop-color="#f6efd8" stop-opacity=".22"/><stop offset="1" stop-color="#f6efd8" stop-opacity="0"/></radialGradient>
+      <radialGradient id="halo"><stop offset="0" class="ha" stop-opacity=".3"/><stop offset="1" class="ha" stop-opacity="0"/></radialGradient>
     </defs>
     <rect width="1200" height="440" fill="url(#sky)"/>
     <g id="stars" fill="#dfe9e6"></g>
-    <circle cx="900" cy="86" r="100" fill="url(#halo)"/>
-    <circle cx="900" cy="86" r="30" fill="#f3ead2"/>
-    <circle cx="890" cy="78" r="6" fill="#e2d7bb"/><circle cx="910" cy="98" r="4" fill="#e2d7bb"/>
-    <path d="M0 250 C110 180 220 160 330 205 C420 240 490 175 580 205 C640 222 690 228 760 236 L0 262Z" fill="#123848"/>
+    <g id="orb"><circle cx="900" cy="86" r="100" style="fill:url(#halo)"/><circle cx="900" cy="86" r="30"/>
+      <g id="crat" fill="#e2d7bb"><circle cx="890" cy="78" r="6"/><circle cx="910" cy="98" r="4"/></g></g>
+    <path d="M0 250 C110 180 220 160 330 205 C420 240 490 175 580 205 C640 222 690 228 760 236 L0 262Z" id="mt"/>
     <g id="g-wave" data-id="wave">
-      <rect x="560" y="234" width="640" height="210" fill="url(#sea)"/>
-      <g id="refl" fill="#f3ead2" opacity=".35"></g>
+      <rect y="234" width="1200" height="210" fill="url(#sea)"/>
+      <g id="refl" opacity=".35"></g>
       <path class="foam" d="M760 300 C860 292 980 290 1200 296" stroke="#cfe7e4" stroke-width="2" fill="none" opacity=".5" style="animation-delay:-3s"/>
       <path class="foam" d="M680 345 C800 322 960 318 1200 326" stroke="#cfe7e4" stroke-width="2.5" fill="none" style="animation-delay:-1.5s"/>
       <path d="M600 440 C720 392 900 368 1200 378 L1200 440Z" fill="url(#sand)"/>
       <path class="foam" d="M630 428 C750 384 920 362 1200 370" stroke="#e4f3f0" stroke-width="3.5" fill="none"/>
       <text x="1030" y="282">波</text>
     </g>
-    <g id="trees" fill="#0b2622"></g>
-    <path id="hill" fill="#103229"/>
+    <g id="trees"></g>
+    <path id="hill"/>
+    <g id="boughs" fill="none" stroke-linecap="round"></g><g id="leaves"></g>
     <g id="g-brook" data-id="brook">
       <path d="M70 318 C200 322 150 352 270 362 C370 370 430 394 610 440" stroke="#2c7685" stroke-width="10" fill="none" stroke-linecap="round"/>
       <path class="hl" d="M70 318 C200 322 150 352 270 362 C370 370 430 394 610 440" stroke="#9fd6dc" stroke-width="2.5" fill="none" stroke-linecap="round"/>
       <text x="300" y="414">せせらぎ</text>
     </g>
     <g id="g-fire" data-id="fire">
-      <circle id="glow" cx="440" cy="340" r="130" fill="url(#glow)"/>
+      <circle id="fglow" cx="440" cy="340" r="130" fill="url(#glow)"/>
       <g transform="translate(440 352)">
         <ellipse cx="0" cy="6" rx="46" ry="7" fill="#0a1f19"/>
         <rect x="-34" y="-6" width="68" height="11" rx="5.5" fill="#5e3722" transform="rotate(14)"/>
@@ -142,7 +164,7 @@ footer p{margin:0 0 6px;max-width:75ch}
       <text x="440" y="262" text-anchor="middle">焚き火</text>
     </g>
     <g id="g-bird" data-id="bird" transform="translate(44 0)">
-      <path d="M-50 124 C40 106 110 104 178 92 M96 104 C112 96 122 88 128 78" stroke="#0a221d" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M-50 124 C40 106 110 104 178 92 M96 104 C112 96 122 88 128 78" id="branch" stroke-width="5" fill="none" stroke-linecap="round"/>
       <g transform="translate(62 72)">
         <path d="M-34 30 L-14 18 C-10 4 6 -4 18 -3 C24 -8 34 -6 36 2 L44 5 L36 8 C34 24 16 34 -2 30 C-10 29 -16 27 -34 30Z" fill="#8c9a5e"/>
         <path d="M-12 20 C-4 10 10 10 16 18 C8 26 -4 27 -12 20Z" fill="#6f7c47"/><circle cx="29" cy="1" r="1.8" fill="#0a1c21"/>
@@ -152,7 +174,7 @@ footer p{margin:0 0 6px;max-width:75ch}
       <text x="196" y="82">鳥の声</text>
     </g>
     <g id="g-bug" data-id="bug">
-      <g id="grass" stroke="#0a221d" stroke-width="3" fill="none" stroke-linecap="round"></g>
+      <g id="grass" stroke-width="3" fill="none" stroke-linecap="round"></g>
       <g id="chirps" stroke="#c9ecd3" stroke-width="1.6" fill="none" stroke-linecap="round"></g>
       <text x="160" y="372">虫の声</text>
     </g>
@@ -166,6 +188,8 @@ footer p{margin:0 0 6px;max-width:75ch}
 </div>
 
 <div class="wrap bar">
+  <div class="seg"><span id="l-season">季節</span><div role="group" aria-labelledby="l-season" id="season"></div></div>
+  <div class="seg"><span id="l-time">時間帯</span><div role="group" aria-labelledby="l-time" id="time"></div></div>
   <div class="chips" id="chips" role="group" aria-label="プリセット"></div>
   <div class="mst">
     <div class="row"><label for="master">全体の音量</label><input type="range" id="master" min="0" max="1" step="0.01"><output id="master-o"></output></div>
@@ -466,16 +490,29 @@ function create(c){
    const wv=h=>c.createPeriodicWave(new Float32Array(h.length+1),Float32Array.from([0,...h]),{disableNormalization:true});
    const VO={ // f: 基本の音程（Hz）、h: 倍音の強さ、am: 翅の動きによる細かな震え [回/秒, 深さ]
     'スズムシ':{f:5000,h:[1,.3,.04],am:[20,.35]},'エンマコオロギ':{f:3000,h:[1,.22,.07]},'カンタン':{f:3000,h:[1,.12,.03],lv:.45},
-    'ウマオイ':{noise:11500,lv:.5},'ヒグラシ':{f:2326,h:[.3,1,.35,.25]}};
+    'ウマオイ':{noise:11500,lv:.5},'ヒグラシ':{f:2326,h:[.3,1,.35,.25]},
+    // 大きなセミは、腹の膜を毎秒 rate 回はじく音が体の空洞で響く。res: 響きの高さ（Hz）、bands: その倍率・鋭さ・強さ、same: 毎回の音のそろい方（低いほどザラつく）、odd: 1回おきの強弱、hits: 膜のひだが順に鳴る細かい打撃 [秒, 強さ]
+    'アブラゼミ':{rate:208,ring:.004,res:5800,same:.45,odd:.7,bands:[[1,5,1],[.86,7,.8],[1.3,3,.3],[2.3,2.5,.35]],am:[14.7,.22],lv:.45},
+    'ミンミンゼミ':{rate:168,ring:.0009,hits:[[0,1],[.0011,.6],[.0025,.85],[.0036,.6],[.0048,.55]],res:4600,same:.95,jit:.06,odd:1,cut:5400,bands:[[1,5,1],[.82,5,.55],[1.4,4,.12]],lv:.55}};
+   const PB={},pulses=sp=>PB[sp]=PB[sp]||(()=>{const V=VO[sp],sr=c.sampleRate,n=Math.round(V.rate*3),b=c.createBuffer(1,Math.round(n/V.rate*sr),sr),d=b.getChannelData(0),H=V.hits||[[0,1]],L=Math.floor(sr*(V.ring*4+H[H.length-1][0])),nz=()=>{const q=new Float32Array(L);H.forEach(([t,a])=>{for(let i=Math.floor(t*sr);i<L;i++)q[i]+=a*gauss()*Math.exp(-(i/sr-t)/V.ring)});return q};
+     // 膜をはじく音の列（3 秒の輪）。波形 T を少しずつ変え、特定の高さの縞が残らないようにする。輪の終わりは始まりの波形に寄せて、継ぎ目の飛びをなくす
+     let T=nz();for(let k=0;k<40;k++){const q=nz();T=T.map((v,i)=>.985*v+.173*q[i])}const T0=T.slice();
+     for(let k=0;k<n;k++){const q=nz(),nz1=nz(),x=Math.max(0,1-(n-k)/60),a=(k%2?V.odd:1)*(1+.12*gauss()),o0=Math.floor((k+(1-V.same)*(V.jit||.12)*gauss())*sr/V.rate)+d.length;
+      for(let i=0;i<L;i++){T[i]=.985*T[i]+.173*q[i];const w=Math.sqrt(1-x*x)*T[i]+x*T0[i];d[(o0+i)%d.length]+=a*(V.same*w+(1-V.same)*nz1[i])}}return b})();
    function mkBug(sp,i){const V=VO[sp],env=G(0),am=G(1),lp=F('lowpass',14000,.5),pn=c.createStereoPanner(),r=i===0?rr(1,1.4):i===1?rr(1.6,2.4):Math.sqrt(6+R()*30),lv=G(.5*(V.lv||1)/r),ends=[]; // r: 距離。1匹は近く、ほかは遠く（最大6m。遠いほど小さく、高い音が草に吸われる）
-    lp.frequency.value=16000/Math.pow(r,.45);pn.pan.value=rr(-.9,.9);let osc=null;const f=(V.f||0)*rr(.96,1.04);
+    lp.frequency.value=16000/Math.pow(r,.45);pn.pan.value=rr(-.9,.9);let osc=null,rate=null,res=null;const f=(V.f||0)*rr(.96,1.04),tune=rr(.95,1.05);
     if(V.noise){const n=src('white'),bz=c.createOscillator(),bd=G(.45);bz.type='sawtooth';bz.frequency.value=rr(70,90);chain(bz,bd);bd.connect(am.gain);am.gain.value=.55;bz.start();
      chain(n,F('bandpass',V.noise*rr(.95,1.05),2.2),am,env);ends.push(n,bz)}
+    else if(V.rate){const s=c.createBufferSource();s.buffer=pulses(sp);s.loop=true;s.start(0,R()*2.9);ends.push(s);rate=s.playbackRate;rate.value=tune;
+     res=V.bands.map(([k,Q,g])=>{const b=F('bandpass',V.res*k*tune,Q);chain(s,b,G(g*Math.sqrt(Q)),am);return[b.frequency,k*tune]});
+     const jn=src('white'),jf=F('lowpass',14,.5),ja=G(7),jr=G(.15);chain(jn,jf);jf.connect(ja);ja.connect(am.gain);jf.connect(jr);jr.connect(rate);ends.push(jn); // 生き物らしい不規則な揺れ（強さ 約1割、はじく速さ 約0.2%）
+     const hp=F('highpass',V.res*.74*tune,.9);res.push([hp.frequency,.74*tune]); // 響きより低い側を削る。響きと一緒に動くので、「ミ」で口が開いたように聞こえる
+     chain(am,hp,F('lowpass',V.cut||16000,.7),env)} // 帯が狭いほど通る音が減るぶんを √Q で戻す
     else{osc=c.createOscillator();osc.setPeriodicWave(wv(V.h));osc.frequency.value=f;osc.start();chain(osc,am,env);
-     const jn=src('white'),jf=F('lowpass',150,.5),jm=G(f*.2),ja=G(4);chain(jn,jf,jm);jm.connect(osc.frequency);jf.connect(ja);ja.connect(am.gain);ends.push(osc,jn); // 翅の歯が擦れるむら（音程 約0.5%、強さ 約1割の不規則な揺れ）
-     if(V.am){const l=c.createOscillator(),d=G(V.am[1]);l.frequency.value=V.am[0]*rr(.92,1.08);am.gain.value=1-V.am[1];chain(l,d);d.connect(am.gain);l.start();ends.push(l)}}
+     const jn=src('white'),jf=F('lowpass',150,.5),jm=G(f*.2),ja=G(4);chain(jn,jf,jm);jm.connect(osc.frequency);jf.connect(ja);ja.connect(am.gain);ends.push(osc,jn)} // 翅の歯が擦れるむら（音程 約0.5%、強さ 約1割の不規則な揺れ）
+    if(V.am){const l=c.createOscillator(),d=G(V.am[1]);l.frequency.value=V.am[0]*rr(.92,1.08);am.gain.value=1-V.am[1];chain(l,d);d.connect(am.gain);l.start();ends.push(l)}
     chain(env,lp,pn,lv,o.bus);
-    return{sp,env:env.gain,osc,f,left:0,sp0:rr(.93,1.07),nx:0,stop(){const t=c.currentTime;env.gain.cancelScheduledValues(t);env.gain.setTargetAtTime(0,t,.02);ends.forEach(x=>x.stop(t+.3))}}}
+    return{sp,env:env.gain,osc,rate,tune,tone:(hz,t,k)=>res.forEach(([p,m])=>p.setTargetAtTime(hz*m,t,k)),f,left:0,sp0:rr(.93,1.07),nx:0,stop(){const t=c.currentTime;env.gain.cancelScheduledValues(t);env.gain.setTargetAtTime(0,t,.02);ends.forEach(x=>x.stop(t+.3))}}}
    const pulse=(e,t,a,len,floor=0,at=.004,rel=.01)=>{e.setTargetAtTime(a,t,at);e.setTargetAtTime(floor,t+len,rel)};
    // 1節ぶんを予約し、次の節までの秒数を返す
    const SONG={
@@ -499,13 +536,25 @@ function create(c){
     'ヒグラシ'(b,t,u){const e=b.env,q=b.osc.frequency,D=rr(3.8,5.5)*u,f0=b.f; // 「カナカナカナ…」: 音程が約1割下がり、間隔が 0.08→0.13秒に延び、弱まっていく
      let s=0,j=0;while(s<D){const x=s/D,P=(.08+.05*x)*u,f=f0*(1-.09*x),a=Math.min(1,.12+.2*j)*Math.pow(10,-14*x*x/20)*rr(.88,1);
       q.setValueAtTime(f*.965,t+s);q.linearRampToValueAtTime(f,t+s+.016);pulse(e,t+s,a,P*.42,a*.18,.005,.012);s+=P*rr(.97,1.03);j++}
-     e.setTargetAtTime(0,t+s,.08);return s+rr(2.5,9)}};
+     e.setTargetAtTime(0,t+s,.08);return s+rr(2.5,9)},
+    'アブラゼミ'(b,t){const e=b.env; // 「ジッ、ジッ…」と始まり、4 秒ほどで高く大きくなって「ジリジリ」と 20 秒前後続き、最後は途切れて終わる
+     if(b.left<=0){const n=Math.floor(rr(2,5)),P=rr(.5,.7);b.tone(5100,t,.02);for(let i=0;i<n;i++)pulse(e,t+i*P,.16,.045,.02,.006,.02);b.left=Math.floor(rr(14,26));b.up=0;return n*P}
+     b.up++;b.left--;const x=Math.min(1,b.up/4.5);b.tone(5100+700*x+rr(-60,60),t,.5);b.rate.setTargetAtTime(b.tune*(.9+.1*x)*rr(.985,1.015),t,.4);
+     if(b.left>0){e.setTargetAtTime((.25+.75*x)*rr(.92,1),t,.5);return 1}
+     const m=Math.floor(rr(3,7));e.setTargetAtTime(.5,t,.3);e.setTargetAtTime(0,t+.8,.05);for(let i=0;i<m;i++)pulse(e,t+1+i*.32,.35*(1-i/m),.12,0,.01,.03);b.tone(5000,t+.8,.2);return 1.2+m*.32+rr(2,10)},
+    'ミンミンゼミ'(b,t,u){const e=b.env,n=Math.floor(rr(4,9)),q=b.rate,sp=(x,s,k)=>q.setTargetAtTime(b.tune*x,s,k);let s=t+rr(.7,1.1)*u; // 「ミーン・ミンミンミン・ミーー」
+     q.setTargetAtTime(b.tune*.55,t,.005);b.tone(4150,t,.02);e.setTargetAtTime(.2,t,.15);sp(.92,t+.04,.45*u);b.tone(4550,t+.2,.25);e.setTargetAtTime(.48,t+.2,.3); // 低い震えから上がっていく
+     e.setTargetAtTime(.27,s,.08);b.tone(3400,s,.09);sp(.98,s,.1);s+=.3*u;
+     for(let i=0;i<n;i++){const last=i===n-1,k=1-.07*Math.pow(i/n,2)+rr(-.008,.008),H=rr(.19,.27)*u,A=rr(.8,1)*(i?1:.85); // 「ミ」は口を開くようにふくらみ、「ン」は口を閉じて余韻のように弱まる。終わりに向けて少しずつ下がる
+      sp(k*.985,s-.03,.03);sp(k,s+.06,.05);b.tone(4100*k,s-.02,.02);b.tone(rr(4500,4750)*k,s+.03,.05);e.setTargetAtTime(.62*A,s-.01,.018);e.setTargetAtTime(A,s+.05,.055);
+      s+=H;b.tone(3950*k,s-.02,.05);e.setTargetAtTime(.5*A,s,.035);if(last)break;
+      const N=Math.max(.24,rr(.3,.37))*u;b.tone(3350*k,s+.05,.06);e.setTargetAtTime(.36*A,s+.06,.05);e.setTargetAtTime(.2,s+.12,.13);s+=N}
+     const D=rr(1.1,1.9)*u;b.tone(3400,s+.05,.16);e.setTargetAtTime(.36,s+.06,.12);sp(.85,s+.1,.3*u);sp(.62,s+.5*u,.45*u);e.setTargetAtTime(.2,s+.5*u,.35);e.setTargetAtTime(0,s+D,.16);return s-t+D+.3+rr(1.2,6)}};
    const CAST={'混合':['エンマコオロギ','スズムシ','カンタン','エンマコオロギ','ウマオイ','スズムシ']};
-   o.set=p=>{if(o.kind!==p.kind){o.ins.forEach(b=>b.stop());o.ins=[];o.kind=p.kind}
-    const cast=CAST[p.kind]||[p.kind];
+   o.set=p=>{const cast=p.cast||CAST[p.kind]||[p.kind],key=cast.join();if(o.key!==key){o.ins.forEach(b=>b.stop());o.ins=[];o.key=key}
     while(o.ins.length<p.count)o.ins.push(mkBug(cast[o.ins.length%cast.length],o.ins.length));
     while(o.ins.length>p.count)o.ins.pop().stop();
-    wet.gain.setTargetAtTime(p.kind==='ヒグラシ'?.4:.12,c.currentTime,.2)};
+    wet.gain.setTargetAtTime(cast[0]==='ヒグラシ'?.4:/ゼミ/.test(cast[0])?.25:.12,c.currentTime,.2)};
    o.tick=(t0,t1,p)=>{o.ins.forEach((b,i)=>{if(!(b.nx>=t0))b.nx=t0+(i?rr(.2,4):rr(0,.4));while(b.nx<t1)b.nx+=SONG[b.sp](b,b.nx,b.sp0/p.tempo)})};
    return o},
 
@@ -591,6 +640,14 @@ function create(c){
 /* AI 版の条件（選択肢の番号）を、合成音のパラメータに置き換える。
    合成音で表せない条件は近い設定で代用し、note() がその説明を返す（表せる条件なら空文字）。 */
 const MORNING=['ウグイス','シジュウカラ','キジバト','カッコウ']; // 鳥の「混合」
+// 季節と時間帯ごとに鳴く鳥と虫。前にあるものから順に加わる。根拠は README の参考資料
+const LIFE={
+ '春':{'朝':{bird:MORNING,bug:[]},'昼':{bird:['ウグイス','シジュウカラ','キジバト'],bug:[]},'夕':{bird:['キジバト'],bug:[]},'夜':{bird:['フクロウ'],bug:[]}},
+ '夏':{'朝':{bird:['カッコウ','ウグイス','キジバト'],bug:['ミンミンゼミ','ヒグラシ']},'昼':{bird:['ウグイス','カッコウ','キジバト'],bug:['ミンミンゼミ','アブラゼミ']},
+  '夕':{bird:[],bug:['ヒグラシ','ヒグラシ','ヒグラシ','アブラゼミ']},'夜':{bird:['フクロウ'],bug:['エンマコオロギ','ウマオイ','スズムシ']}},
+ '秋':{'朝':{bird:['シジュウカラ','キジバト'],bug:[]},'昼':{bird:['シジュウカラ','キジバト'],bug:['エンマコオロギ']},'夕':{bird:[],bug:['エンマコオロギ']},
+  '夜':{bird:[],bug:['エンマコオロギ','スズムシ','カンタン','エンマコオロギ','ウマオイ','スズムシ']}},
+ '冬':{'朝':{bird:['シジュウカラ'],bug:[]},'昼':{bird:['シジュウカラ'],bug:[]},'夕':{bird:[],bug:[]},'夜':{bird:['フクロウ'],bug:[]}}};
 const MAP={
  waves:{type:'wave',p:g=>({size:[.15,.45,.75,1][g.size],period:[7,9,8.5,7.5][g.size],shore:['砂浜','小石の浜','岩場'][g.shore]}),
   note:()=>''},
@@ -599,7 +656,7 @@ const MAP={
  rain:{type:'rain',p:g=>({amount:[.25,.5,.75,1][g.amount],drop:[.3,.45,.6,.75][g.amount],surface:['葉っぱ','トタン屋根','窓ガラス','テント'][g.surface],thunder:g.thunder?1/trim('rain',g):0}), // 雷の大きさは雨の強さによらず一定にするので、音量補正のぶんを先に打ち消す
  
   note:()=>''},
- insects:{type:'bug',p:g=>({kind:['スズムシ','エンマコオロギ','混合','ヒグラシ'][g.kind],count:g.kind===3?[2,6][g.density]:[3,10][g.density],tempo:1}),
+ insects:{type:'bug',p:g=>({kind:['スズムシ','エンマコオロギ','混合','ヒグラシ','アブラゼミ','ミンミンゼミ'][g.kind],count:g.kind>=3?[2,6][g.density]:[3,10][g.density],tempo:1}),
   note:()=>''},
  fire:{type:'fire',p:g=>({power:[.3,.55,.85][g.size],crackle:[.25,.5,.85][g.crackle],pop:[.15,.3,.55][g.crackle],place:['屋外','暖炉'][g.place]}),
   note:()=>''},
@@ -638,7 +695,7 @@ const TABLE={birds:['kind','density',[[-20,-20]]], // 鳥は間をあけて鳴�
  wind:['place','strength',[[-29.6,-21,-16.7,-13.7],[-18.9,-16.7,-14.5,-12.9],[-17.5,-14.7,-12.8,-11]]],
  waves:['shore','size',[[-30,-24.6,-20.1,-18.5],[-30.2,-26.4,-20.5,-18.2],[-30.7,-23.2,-21.5,-18.5]]],
  fire:['place','size',[[-17.3,-14.5,-11.8],[-16.9,-12.9,-10.6]]],
- insects:['kind','density',[[-23.7,-22.6],[-27,-25.7],[-24.5,-24.1],[-22.1,-20.4]]]};
+ insects:['kind','density',[[-23.7,-22.6],[-27,-25.7],[-24.5,-24.1],[-22.1,-20.4],[-21.5,-21.5],[-22,-22]]]};
 const TARGET_DB=-20;
 const GUST_DB={wind:3}; // 風は突風の当たり方で平均音量が数 dB 変わるので、一定の風で測る（calibrate.html の steady）。突風で平均が上がるぶんをここで引く
 const level=(id,i,j)=>{const m=TABLE[id][2];return Math.pow(10,(TARGET_DB-(GUST_DB[id]||0)-lerpAt(m.map(r=>lerpAt(r,j)),i))/20)}; // 表の i 行 j 列（途中の値も可）の音量補正
@@ -670,7 +727,7 @@ function render(oc,id,g,T,dest=oc.destination){
  for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{step5(t);oc.resume()});
  return oc.startRendering()}
 
-return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,trim};
+return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,LIFE,trim};
 })();
 </script>
 <script>
@@ -696,12 +753,12 @@ const LAYERS=[
   {id:'amount',name:'雨量',...Z,v:.6},
   {id:'drop',name:'雨粒の大きさ',...Z,v:.45},
   {id:'thunder',name:'遠雷',opts:['なし','あり'],v:'なし'}]},
- {id:'bird',name:'鳥の声',on:false,vol:.6,how:'笛のような1音ごとに、高さと強さの動きを曲線で描いて歌にする。種ごとの節回しと鳴く間隔は、実際の声を測った値に合わせた。「混合」はウグイス・シジュウカラ・キジバト・カッコウの順に加わる。',params:[
-  {id:'kind',name:'種類',opts:['混合','ウグイス','カッコウ','シジュウカラ','キジバト','フクロウ'],v:'混合'},
+ {id:'bird',name:'鳥の声',on:false,vol:.6,how:'笛のような1音ごとに、高さと強さの動きを曲線で描いて歌にする。種ごとの節回しと鳴く間隔は、実際の声を測った値に合わせた。「おまかせ」では、選んだ季節と時間帯に鳴く鳥が順に加わる。「混合」はウグイス・シジュウカラ・キジバト・カッコウ。',params:[
+  {id:'kind',name:'種類',opts:['おまかせ','混合','ウグイス','カッコウ','シジュウカラ','キジバト','フクロウ'],v:'おまかせ'},
   {id:'count',name:'数',min:1,max:6,step:1,v:4,unit:'羽'},
   {id:'dist',name:'距離',...Z,v:.3}]},
- {id:'bug',name:'虫の声',on:true,vol:.5,how:'種ごとの音の高さ・倍音・節の形で、1匹ずつ離れた場所から鳴かせる。「混合」はコオロギ・スズムシ・カンタン・ウマオイの合奏。気温が高いほど速く鳴く。',params:[
-  {id:'kind',name:'種類',opts:['スズムシ','コオロギ','混合','ヒグラシ'],v:'混合'},
+ {id:'bug',name:'虫の声',on:true,vol:.5,how:'種ごとの音の高さ・倍音・節の形で、1匹ずつ離れた場所から鳴かせる。アブラゼミとミンミンゼミは、腹の膜を毎秒200回ほどはじく音を体で響かせる。「おまかせ」では、選んだ季節と時間帯に鳴く虫が順に加わる。「混合」はコオロギ・スズムシ・カンタン・ウマオイの合奏。気温が高いほど速く鳴く。',params:[
+  {id:'kind',name:'種類',opts:['おまかせ','混合','スズムシ','コオロギ','ヒグラシ','アブラゼミ','ミンミンゼミ'],v:'おまかせ'},
   {id:'count',name:'数',min:1,max:16,step:1,v:6,unit:'匹'},
   {id:'tempo',name:'テンポ（気温）',min:.6,max:1.5,step:.01,v:1,unit:'x'}]},
  {id:'fire',name:'焚き火',on:false,vol:.7,how:'炎の揺れる速さを火の大きさから決め、「パチッ」は弱い音ほど多く強い音ほどまれになるように鳴らす。暖炉では炉と部屋の響き、煙突の低い音が加わる。',params:[
@@ -714,22 +771,29 @@ const LAYERS=[
   {id:'size',name:'泡の大きさ',...Z,v:.5},
   {id:'near',name:'近さ',...Z,v:.7}]}
 ];
+const SEASONS=['春','夏','秋','冬'],TIMES=['朝','昼','夕','夜'];
+// at: 季節と時間帯
 const PRESETS={
- '海辺の夜':{wave:{on:true,vol:.75,shore:'砂浜',size:.55,period:9,dist:.35},wind:{on:true,vol:.35,place:'草原',speed:.25,gust:.35,tone:.5},bug:{on:true,vol:.5,kind:'混合',count:6,tempo:1}},
- '雨の山小屋':{rain:{on:true,vol:.75,amount:.65,drop:.5,surface:'トタン屋根'},fire:{on:true,vol:.65,place:'暖炉',power:.5,crackle:.45,pop:.3},wind:{on:true,vol:.4,place:'家の外',speed:.4,gust:.5,tone:.5}},
- '秋の夜長':{bug:{on:true,vol:.7,kind:'混合',count:12,tempo:.9},brook:{on:true,vol:.4,flow:.2,size:.45,near:.3},wind:{on:true,vol:.25,place:'草原',speed:.1,gust:.3,tone:.5}},
- 'キャンプ':{fire:{on:true,vol:.8,power:.65,crackle:.6,pop:.45},brook:{on:true,vol:.45,flow:.35,size:.5,near:.4},bug:{on:true,vol:.35,kind:'コオロギ',count:5,tempo:1.15}},
- '朝の森':{bird:{on:true,vol:.9,kind:'混合',count:4,dist:.3},brook:{on:true,vol:.5,flow:.25,size:.45,near:.3},wind:{on:true,vol:.25,place:'松林',speed:.12,gust:.3,tone:.5}},
- '森のせせらぎ':{brook:{on:true,vol:.8,flow:.45,size:.45,near:.85},wind:{on:true,vol:.35,place:'松林',speed:.15,gust:.4,tone:.5},bug:{on:true,vol:.25,kind:'ヒグラシ',count:3,tempo:1}},
- '嵐':{wave:{on:true,vol:.85,shore:'岩場',size:1,period:7,dist:.2},wind:{on:true,vol:.8,place:'松林',speed:.95,gust:.6,tone:.5},rain:{on:true,vol:.8,amount:.95,drop:.7,surface:'葉っぱ',thunder:'あり'}}
+ '海辺の夜':{at:['秋','夜'],wave:{on:true,vol:.75,shore:'砂浜',size:.55,period:9,dist:.35},wind:{on:true,vol:.35,place:'草原',speed:.25,gust:.35,tone:.5},bug:{on:true,vol:.5,count:6,tempo:1}},
+ '雨の山小屋':{at:['秋','夜'],rain:{on:true,vol:.75,amount:.65,drop:.5,surface:'トタン屋根'},fire:{on:true,vol:.65,place:'暖炉',power:.5,crackle:.45,pop:.3},wind:{on:true,vol:.4,place:'家の外',speed:.4,gust:.5,tone:.5}},
+ '秋の夜長':{at:['秋','夜'],bug:{on:true,vol:.7,count:12,tempo:.9},brook:{on:true,vol:.4,flow:.2,size:.45,near:.3},wind:{on:true,vol:.25,place:'草原',speed:.1,gust:.3,tone:.5}},
+ 'キャンプ':{at:['夏','夜'],fire:{on:true,vol:.8,power:.65,crackle:.6,pop:.45},brook:{on:true,vol:.45,flow:.35,size:.5,near:.4},bug:{on:true,vol:.35,kind:'コオロギ',count:5,tempo:1.15}},
+ '朝の森':{at:['春','朝'],bird:{on:true,vol:.9,count:4,dist:.3},brook:{on:true,vol:.5,flow:.25,size:.45,near:.3},wind:{on:true,vol:.25,place:'松林',speed:.12,gust:.3,tone:.5}},
+ '夏の昼下がり':{at:['夏','昼'],bug:{on:true,vol:.75,count:5,tempo:1},wind:{on:true,vol:.45,place:'草原',speed:.2,gust:.35,tone:.5},brook:{on:true,vol:.55,flow:.25,size:.45,near:.4}},
+ '森のせせらぎ':{at:['夏','夕'],brook:{on:true,vol:.8,flow:.45,size:.45,near:.85},wind:{on:true,vol:.35,place:'松林',speed:.15,gust:.4,tone:.5},bug:{on:true,vol:.25,count:3,tempo:1}},
+ '嵐':{at:['夏','夜'],wave:{on:true,vol:.85,shore:'岩場',size:1,period:7,dist:.2},wind:{on:true,vol:.8,place:'松林',speed:.95,gust:.6,tone:.5},rain:{on:true,vol:.8,amount:.95,drop:.7,surface:'葉っぱ',thunder:'あり'}}
 };
 const KEY='nature-sound-v1';
 
 /* ---------- 状態 ---------- */
-const def=()=>{const L={};LAYERS.forEach(l=>{const o={on:l.on,vol:l.vol};l.params.forEach(p=>o[p.id]=p.v);L[l.id]=o});return{master:.8,timer:0,preset:'海辺の夜',L}};
+const def=()=>{const L={};LAYERS.forEach(l=>{const o={on:l.on,vol:l.vol};l.params.forEach(p=>o[p.id]=p.v);L[l.id]=o});return{master:.8,timer:0,preset:'海辺の夜',season:'秋',time:'夜',L}};
 const merge=d=>{const s=def();if(!d||typeof d!=='object')return s;if(typeof d.master==='number')s.master=d.master;if(typeof d.timer==='number')s.timer=d.timer;if(typeof d.preset==='string')s.preset=d.preset;
  LAYERS.forEach(l=>{const x=d.L&&d.L[l.id];if(!x)return;const o=s.L[l.id];if(typeof x.on==='boolean')o.on=x.on;if(typeof x.vol==='number')o.vol=x.vol;
-  l.params.forEach(p=>{const v=x[p.id];if(p.opts?p.opts.includes(v):typeof v==='number')o[p.id]=v})});return s};
+  l.params.forEach(p=>{const v=x[p.id];if(p.opts?p.opts.includes(v):typeof v==='number')o[p.id]=v})});
+ if(SEASONS.includes(d.season)&&TIMES.includes(d.time)){s.season=d.season;s.time=d.time}
+ else{const b=s.L.bird,g=s.L.bug,am=b.on&&b.kind!=='フクロウ';if(am){s.season='春';s.time='朝'} // 季節のない旧版の設定: 音は変えずに、合う季節と時間帯を当てる
+  if(b.kind==='混合'&&(am||!b.on))b.kind='おまかせ';if(g.kind==='混合'&&(!am||!g.on))g.kind='おまかせ'}
+ return s};
 let S=def();
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
@@ -739,6 +803,9 @@ let ctx,master,rev,DSP,E={},iv=null,playing=false,endAt=0;
 // x が並び a の何番目に当たるか（途中は小数）
 const pos=(a,x)=>{if(x<=a[0])return 0;for(let i=1;i<a.length;i++)if(x<=a[i])return i-1+(x-a[i-1])/(a[i]-a[i-1]);return a.length-1};
 const V=NatureDSP.level;
+// 「おまかせ」のとき、いまの季節と時間帯に鳴くもの
+const cast=id=>NatureDSP.LIFE[S.season][S.time][id];
+const BUGS=['スズムシ','エンマコオロギ','混合','ヒグラシ','アブラゼミ','ミンミンゼミ']; // 音量の補正の表の並び
 // スライダーの値を音源のパラメータに置き換える。p: 音源のパラメータ、g: 平均音量をそろえる補正、db: 強い設定ほど大きく聞こえるように足す量、
 // wet: 残響へ送る量、cut: 距離で高い音を落とす周波数
 const MAP={
@@ -746,8 +813,10 @@ const MAP={
  wind:s=>({p:{U:2.5*Math.pow(6,s.speed),level:3*s.speed,place:s.place,gust:2*s.gust,tone:Math.pow(2,2*(s.tone-.5))},g:V('wind',['松林','草原','家の外'].indexOf(s.place),3*s.speed),db:12*(s.speed-.4),wet:.08}),
  rain:s=>{const g=V('rain',['葉っぱ','トタン屋根','窓ガラス','テント'].indexOf(s.surface),pos([.25,.5,.75,1],s.amount)),db=10*(s.amount-.6);
   return{p:{amount:s.amount,drop:s.drop,surface:s.surface,thunder:s.thunder==='あり'?1/(g*Math.pow(10,db/20)):0},g,db,wet:.04}}, // 雷の大きさは雨量によらず一定
- bird:s=>({p:{kinds:s.kind==='混合'?NatureDSP.MORNING:[s.kind],count:s.count,far:s.dist},g:1.5,db:1-8*s.dist,wet:0,cut:18000*Math.pow(.3,s.dist)}), // 間をあけて鳴くので平均音量ではそろえない。g を上げると音割れ防止で波形がつぶれるので、音量は db で足す。森の響きは音源の中でつける
- bug:s=>{const k=['スズムシ','コオロギ','混合','ヒグラシ'].indexOf(s.kind);return{p:{kind:s.kind==='コオロギ'?'エンマコオロギ':s.kind,count:s.count,tempo:s.tempo},g:V('insects',k,pos(k===3?[2,6]:[3,10],s.count)),db:3*pos([1,6,16],s.count)-3,wet:.12}},
+ bird:s=>({p:s.kind==='おまかせ'?{kinds:cast('bird'),count:cast('bird').length?s.count:0,far:s.dist}:{kinds:s.kind==='混合'?NatureDSP.MORNING:[s.kind],count:s.count,far:s.dist},g:1.5,db:1-8*s.dist,wet:0,cut:18000*Math.pow(.3,s.dist)}), // 間をあけて鳴くので平均音量ではそろえない。g を上げると音割れ防止で波形がつぶれるので、音量は db で足す。森の響きは音源の中でつける
+ bug:s=>{const c=s.kind==='おまかせ'?cast('bug'):null,one=s.kind==='コオロギ'?'エンマコオロギ':s.kind,ks=[...new Set((c||[one]).map(k=>BUGS.includes(k)?BUGS.indexOf(k):2))], // 補正は、鳴く種類の平均（表にない種類は「混合」の値）
+   g=ks.length?Math.exp(ks.reduce((a,k)=>a+Math.log(V('insects',k,pos(k>=3?[2,6]:[3,10],s.count))),0)/ks.length):1;
+  return{p:{kind:one,cast:c,count:c&&!c.length?0:s.count,tempo:s.tempo},g,db:3*pos([1,6,16],s.count)-3+(ks.some(k=>k>3)?2:0),wet:.12}},
  fire:s=>({p:s,g:V('fire',s.place==='暖炉'?1:0,pos([.3,.55,.85],s.power)),db:8*(s.power-.55),wet:s.place==='暖炉'?.02:.06}),
  brook:s=>({p:{level:3*s.flow,far:1-s.near,pitch:Math.pow(2,1.2*(.5-s.size))},g:V('stream',3*s.flow,1-s.near),db:8*(s.flow-.35)-4*(1-s.near),wet:.25-.2*s.near})
 };
@@ -785,8 +854,9 @@ function build(){
  $('grid').innerHTML=LAYERS.map(l=>`<section class="card" id="c-${l.id}" aria-labelledby="h-${l.id}">
   <div class="top"><h2 id="h-${l.id}">${l.name}</h2><label class="sw"><input type="checkbox" id="${l.id}-on"><span></span><b class="vh">${l.name}をオン</b></label></div>
   ${range(l.id+'-vol','音量')}
-  ${l.params.map(p=>p.opts?`<div class="row"><label for="${l.id}-${p.id}">${p.name}</label><select id="${l.id}-${p.id}">${p.opts.map(x=>`<option>${x}</option>`).join('')}</select></div>`:range(`${l.id}-${p.id}`,p.name,p)).join('')}
+  ${l.params.map(p=>p.opts?`<div class="row"><label for="${l.id}-${p.id}">${p.name}</label><select id="${l.id}-${p.id}">${p.opts.map(x=>`<option>${x}</option>`).join('')}</select></div>${p.opts[0]==='おまかせ'?`<p class="who" id="${l.id}-who"></p>`:''}`:range(`${l.id}-${p.id}`,p.name,p)).join('')}
   <p class="how">${l.how}</p></section>`).join('');
+ [['season',SEASONS],['time',TIMES]].forEach(([k,a])=>$(k).innerHTML=a.map(x=>`<button type="button" data-v="${x}">${x}</button>`).join(''));
  $('chips').innerHTML=[...Object.keys(PRESETS),'ランダム'].map(k=>`<button type="button" data-p="${k}">${k}</button>`).join('');
  // 情景の生成部分
  $('stars').innerHTML=Array.from({length:70},()=>`<circle cx="${rr(0,1200).toFixed(0)}" cy="${rr(5,215).toFixed(0)}" r="${rr(.6,1.7).toFixed(1)}" opacity="${rr(.3,.95).toFixed(2)}"/>`).join('');
@@ -795,6 +865,11 @@ function build(){
  let hp='M0 '+hy(0).toFixed(1);for(let x=20;x<=640;x+=20)hp+=` L${x} ${hy(x).toFixed(1)}`;$('hill').setAttribute('d',hp+' L640 440 L0 440Z');
  const pine=(x,y,h)=>{const w=h*.42;let d='';for(let k=0;k<3;k++){const top=y-h+k*h*.25,bot=y-h*.45+k*h*.22,ww=w*(.55+k*.25);d+=`M${x.toFixed(1)} ${top.toFixed(1)}L${(x+ww/2).toFixed(1)} ${bot.toFixed(1)}L${(x-ww/2).toFixed(1)} ${bot.toFixed(1)}Z`}return d+`M${(x-2).toFixed(1)} ${(y-h*.12).toFixed(1)}h4v${(h*.14).toFixed(1)}h-4Z`};
  let tr='';for(let x=-10;x<480;x+=rr(16,32)){tr+=`<path class="tree" d="${pine(x,hy(x)+8,rr(50,115)*(x<380?1:.75))}" style="animation-delay:-${rr(0,3).toFixed(2)}s"/>`}$('trees').innerHTML=tr;
+ // 広葉樹: 葉の色が季節で変わり、冬は枝だけになる
+ let bo='',lv='';[[262,78],[548,64],[30,70]].forEach(([x,h])=>{const y=hy(x)+6,q=(a,b)=>`${(x+a*h).toFixed(1)} ${(y-b*h).toFixed(1)}`;
+  bo+=`<path stroke-width="${(h*.07).toFixed(1)}" d="M${q(0,0)}L${q(0,.55)}"/><path stroke-width="${(h*.035).toFixed(1)}" d="M${q(0,.4)}L${q(-.24,.72)}M${q(0,.5)}L${q(.22,.8)}M${q(0,.55)}L${q(-.05,1)}M${q(-.14,.58)}L${q(-.32,.6)}M${q(.12,.67)}L${q(.34,.68)}"/>`;
+  lv+=`<g class="tree" style="animation-delay:-${rr(0,3).toFixed(2)}s">`+[[0,.82,.3],[-.25,.68,.23],[.26,.7,.24],[-.1,1.02,.22],[.14,1,.2]].map(([a,b,k])=>{const[cx,cy]=q(a,b).split(' ');return`<circle cx="${cx}" cy="${cy}" r="${(k*h).toFixed(1)}"/>`}).join('')+'</g>'});
+ $('boughs').innerHTML=bo;$('leaves').innerHTML=lv;
  let gr='';for(let x=0;x<300;x+=rr(5,10)){const h=rr(18,46);gr+=`<path d="M${x.toFixed(0)} 444 Q${(x+rr(-6,6)).toFixed(0)} ${(444-h/2).toFixed(0)} ${(x+rr(-12,12)).toFixed(0)} ${(444-h).toFixed(0)}"/>`}$('grass').innerHTML=gr;
  $('chirps').innerHTML=Array.from({length:16},()=>{const x=rr(20,280),y=rr(392,428);return`<path class="chirp" d="M${x.toFixed(0)} ${y.toFixed(0)} a6 6 0 0 1 0 -10 M${(x+5).toFixed(0)} ${(y+3).toFixed(0)} a10 10 0 0 1 0 -16" style="animation-delay:-${rr(0,1.1).toFixed(2)}s;animation-duration:${rr(.8,1.6).toFixed(2)}s"/>`}).join('');
  let rn='';for(let i=0;i<170;i++){const x=rr(0,1260),y=rr(-440,440);rn+=`<line x1="${x.toFixed(0)}" y1="${y.toFixed(0)}" x2="${(x-1.3).toFixed(1)}" y2="${(y+14).toFixed(0)}"/>`}$('fall').innerHTML=rn;
@@ -809,12 +884,15 @@ function syncUI(){
  paint()}
 function paint(){
  const sv=$('scene'),L=S.L;
+ sv.dataset.s=S.season;sv.dataset.t=S.time;sv.setAttribute('aria-label',`${S.season}の${S.time}の海辺と森の情景。各要素をクリックすると、その音のオン・オフを切り替えられる`);
+ ['season','time'].forEach(k=>[...$(k).children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===S[k]))));
+ ['bird','bug'].forEach(id=>{const o=L[id],w=$(id+'-who'),c=[...new Set(cast(id).slice(0,o.count))];w.hidden=o.kind!=='おまかせ';w.textContent=c.length?'鳴くもの: '+c.join('、'):`${S.season}の${S.time==='夕'?'夕方':S.time}に鳴く${id==='bird'?'鳥':'虫'}はいません（音は鳴りません）`});
  sv.style.setProperty('--rain',L.rain.on?(.25+.75*L.rain.amount).toFixed(2):'0');
  sv.style.setProperty('--wind',L.wind.on?(.15+.85*L.wind.speed).toFixed(2):'0');
  sv.style.setProperty('--period',String(L.wave.period));sv.style.setProperty('--flow',String(L.brook.flow));
  ['wave','fire','brook','bird','bug'].forEach(id=>$('g-'+id).classList.toggle('off',!L[id].on));
  $('t-wind').classList.toggle('off',!L.wind.on);$('t-rain').classList.toggle('off',!L.rain.on);
- $('fscale').setAttribute('transform',`scale(${(.55+.85*L.fire.power).toFixed(2)})`);$('glow').setAttribute('r',(60+110*L.fire.power).toFixed(0));
+ $('fscale').setAttribute('transform',`scale(${(.55+.85*L.fire.power).toFixed(2)})`);$('fglow').setAttribute('r',(60+110*L.fire.power).toFixed(0));
  [...$('chirps').children].forEach((c,i)=>c.style.display=i<L.bug.count?'':'none');
  sv.classList.toggle('on',playing)}
 function status(){const el=$('stat');let t='停止中';if(playing){t='再生中';if(endAt){const r=Math.max(0,Math.ceil((endAt-Date.now())/1000));t+=` · 残り ${Math.floor(r/60)}:${String(r%60).padStart(2,'0')}`}}if(el.textContent!==t)el.textContent=t}
@@ -822,9 +900,12 @@ function ui(){$('plbl').textContent=playing?'停止':'再生';$('pico').setAttri
 function changed(id){save();if(id)apply(id);else LAYERS.forEach(l=>apply(l.id))}
 function setPreset(k){
  if(k==='ランダム'){LAYERS.forEach(l=>{const o=S.L[l.id];o.on=R()<.5;o.vol=+rr(.35,.85).toFixed(2);l.params.forEach(p=>{o[p.id]=p.opts?pick(p.opts):+(p.min+R()*(p.max-p.min)).toFixed(p.step<1?2:0)})});
-  if(!LAYERS.some(l=>S.L[l.id].on))S.L[pick(LAYERS).id].on=true}
- else{const d=def(),P=PRESETS[k];LAYERS.forEach(l=>{S.L[l.id]=Object.assign(d.L[l.id],{on:false},P[l.id]||{})})}
+  S.season=pick(SEASONS);S.time=pick(TIMES);['bird','bug'].forEach(id=>{const o=S.L[id];if(o.kind==='おまかせ'&&!cast(id).length)o.on=false});
+  if(!LAYERS.some(l=>S.L[l.id].on))S.L[pick(LAYERS.slice(0,3)).id].on=true}
+ else{const d=def(),P=PRESETS[k];[S.season,S.time]=P.at;LAYERS.forEach(l=>{S.L[l.id]=Object.assign(d.L[l.id],{on:false},P[l.id]||{})})}
  S.preset=k;syncUI();changed()}
+// 季節・時間帯を選ぶ。種類が「おまかせ」の鳥と虫は、その時に鳴くものがいればオン、いなければオフにする
+function setAt(k,v){S[k]=v;['bird','bug'].forEach(id=>{const o=S.L[id];if(o.kind==='おまかせ')o.on=cast(id).length>0});S.preset='';syncUI();changed()}
 
 function bind(){
  $('grid').addEventListener('input',e=>{const m=/^(\w+)-(\w+)$/.exec(e.target.id);if(!m)return;const [,id,k]=m,o=S.L[id],el=e.target;
@@ -833,6 +914,7 @@ function bind(){
   $('c-'+id).classList.toggle('off',!o.on);document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed','false'));
   paint();changed(id)});
  $('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setPreset(b.dataset.p)});
+ ['season','time'].forEach(k=>$(k).addEventListener('click',e=>{const b=e.target.closest('button');if(b)setAt(k,b.dataset.v)}));
  $('master').addEventListener('input',e=>{S.master=parseFloat(e.target.value);$('master-o').textContent=fmt(null,S.master);if(ctx&&playing)master.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.1);save()});
  $('timer').addEventListener('change',e=>{S.timer=+e.target.value;if(playing){endAt=S.timer?Date.now()+S.timer*60000:0;master.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.3)}status();save()});
  $('play').addEventListener('click',()=>playing?stop():play());
