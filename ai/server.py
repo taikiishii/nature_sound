@@ -2,7 +2,8 @@
 
 - 画面（web/index.html）を配信する
 - 生成の依頼を受け付け、Stable Audio 3 small-sfx で 1 件ずつ順番に生成する
-- 生成した 60 秒のループ素材を cache/ に保存し、同じ条件（プロンプト＋シード）なら再利用する
+- 生成した 60 秒のループ素材を cache/ に保存する。素材は設定（プロンプト）ごとに 1 つだけ持ち、
+  作り直すと新しい乱数で生成して置き換える
 
 使い方（Stable Audio 3 の仮想環境の Python で実行）:
     python server.py              # http://127.0.0.1:8765/ を開く
@@ -16,7 +17,9 @@ import hashlib
 import json
 import os
 import queue
+import random
 import re
+import shutil
 import sys
 import threading
 import time
@@ -37,6 +40,7 @@ MODEL_NAME = "small-sfx"
 LOOP_SECONDS = 60.0
 FADE_SECONDS = 4.0
 STEPS = 8
+FIRST_SEED = 1  # 最初の生成は再現できるよう固定。作り直しは乱数で決める
 MAX_SEED = 2**31 - 1
 
 
@@ -51,6 +55,44 @@ def clean_gen(layer_id: str, gen) -> dict:
             v = p["default"]
         out[p["id"]] = max(0, min(len(p["options"]) - 1, v))
     return out
+
+
+def key_for(prompt: str) -> str:
+    """設定ごとの保存名。生成条件（モデル・ステップ数・長さ）が変われば別の素材になる。"""
+    sig = f"{MODEL_NAME}|{STEPS}|{LOOP_SECONDS}|{FADE_SECONDS}|{prompt}"
+    return hashlib.sha1(sig.encode("utf-8")).hexdigest()[:20]
+
+
+def migrate_cache():
+    """シードごとに保存していた旧形式の素材を、設定ごとの保存名に移す。
+
+    同じ設定の素材が複数あれば、新しいものを残し、ほかは cache/old/ に退避する（削除はしない）。
+    """
+    metas = []
+    for meta_path in CACHE_DIR.glob("*.json"):
+        if meta_path.name == "stats.json":
+            continue
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        wav = meta_path.with_suffix(".wav")
+        if "prompt" in meta and wav.exists():
+            metas.append((wav.stat().st_mtime, meta_path, wav, meta))
+    for _, meta_path, wav, meta in sorted(metas, key=lambda m: m[0], reverse=True):
+        new = key_for(meta["prompt"])
+        if meta_path.stem == new:
+            continue
+        if (CACHE_DIR / f"{new}.wav").exists():
+            old_dir = CACHE_DIR / "old"
+            old_dir.mkdir(exist_ok=True)
+            shutil.move(str(wav), old_dir / wav.name)
+            shutil.move(str(meta_path), old_dir / meta_path.name)
+            print(f"moved duplicate {wav.name} to old/", flush=True)
+        else:
+            os.replace(wav, CACHE_DIR / f"{new}.wav")
+            os.replace(meta_path, CACHE_DIR / f"{new}.json")
+            print(f"migrated {wav.name} -> {new}.wav", flush=True)
 
 
 class Engine:
@@ -68,6 +110,7 @@ class Engine:
         self.current = None
         self.lock = threading.Lock()
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        migrate_cache()
         self.stats_path = CACHE_DIR / "stats.json"
         # 生成にかかる秒数 ÷ 生成した音声の秒数。初期値は Core Ultra 7 165U（CPU）での実測値
         self.rate = self._load_rate() or 1.05
@@ -89,32 +132,38 @@ class Engine:
         return (LOOP_SECONDS + FADE_SECONDS) * self.rate if self.rate else None
 
     # ---- 問い合わせ ----
-    def describe(self, layer_id: str, gen, seed: int) -> dict:
+    def describe(self, layer_id: str, gen) -> dict:
         gen = clean_gen(layer_id, gen)
         prompt = build_prompt(layer_id, gen)
-        sig = f"{MODEL_NAME}|{STEPS}|{LOOP_SECONDS}|{FADE_SECONDS}|{seed}|{prompt}"
-        key = hashlib.sha1(sig.encode("utf-8")).hexdigest()[:20]
+        key = key_for(prompt)
+        wav = CACHE_DIR / f"{key}.wav"
+        cached = wav.exists()
+        # 作り直すと同じ URL の中身が変わるので、更新時刻を版として URL に付ける
+        ver = wav.stat().st_mtime_ns if cached else 0
         return {
             "layer": layer_id,
             "gen": gen,
-            "seed": seed,
             "prompt": prompt,
             "key": key,
-            "cached": (CACHE_DIR / f"{key}.wav").exists(),
-            "url": f"/audio/{key}.wav",
+            "cached": cached,
+            "ver": ver,
+            "url": f"/audio/{key}.wav?v={ver}",
         }
 
-    def submit(self, layer_id: str, gen, seed: int) -> dict:
-        d = self.describe(layer_id, gen, seed)
-        if d["cached"]:
+    def submit(self, layer_id: str, gen, replace: bool = False) -> dict:
+        d = self.describe(layer_id, gen)
+        if d["cached"] and not replace:
             return {**d, "id": None, "state": "done"}
         if self.state in ("disabled", "error"):
-            return {**d, "id": None, "state": "error", "error": "モデルが使えない状態です（" + (self.error or "--no-model で起動") + "）"}
+            reason = self.error or "--no-model で起動"
+            return {**d, "id": None, "state": "error", "error": f"モデルが使えない状態です（{reason}）"}
         with self.lock:
             for j in self.jobs.values():
                 if j["key"] == d["key"] and j["state"] in ("queued", "running"):
                     return self._view(j)
-            j = {**d, "id": uuid.uuid4().hex[:12], "state": "queued", "started": None, "error": None}
+            seed = random.randint(2, MAX_SEED) if d["cached"] else FIRST_SEED
+            j = {**d, "id": uuid.uuid4().hex[:12], "state": "queued", "started": None, "error": None,
+                 "replace": d["cached"], "seed": seed}
             self.jobs[j["id"]] = j
             self.pending.append(j["id"])
             view = self._view(j)
@@ -127,7 +176,7 @@ class Engine:
             return self._view(j) if j else None
 
     def _view(self, j: dict) -> dict:  # self.lock を持った状態で呼ぶ
-        v = {k: j.get(k) for k in ("id", "layer", "gen", "seed", "prompt", "key", "url", "state", "error")}
+        v = {k: j.get(k) for k in ("id", "layer", "gen", "prompt", "key", "state", "error", "replace")}
         v["estimate"] = self.estimate_seconds()
         if j["state"] == "queued" and j["id"] in self.pending:
             v["position"] = self.pending.index(j["id"]) + 1 + (1 if self.current else 0)
@@ -177,7 +226,7 @@ class Engine:
                 j["started"] = time.time()
                 self.current = job_id
             try:
-                if not (CACHE_DIR / f"{j['key']}.wav").exists():
+                if j["replace"] or not (CACHE_DIR / f"{j['key']}.wav").exists():
                     self._generate(j)
                 state, err = "done", None
             except Exception as e:
@@ -190,12 +239,14 @@ class Engine:
 
     def _generate(self, j: dict):
         total = LOOP_SECONDS + FADE_SECONDS
-        print(f"generating {j['layer']} seed={j['seed']}: {j['prompt']}", flush=True)
+        verb = "regenerating" if j["replace"] else "generating"
+        print(f"{verb} {j['layer']} seed={j['seed']}: {j['prompt']}", flush=True)
         t = time.perf_counter()
         audio = self.model.generate(prompt=j["prompt"], duration=total, steps=STEPS, seed=j["seed"])
         dt = time.perf_counter() - t
         raw = audio[0].cpu().numpy().T.astype("float32")  # (samples, channels)
         loop = normalize_rms(crossfade_loop(raw, self.sr, LOOP_SECONDS, FADE_SECONDS))
+        # 書き終えてから差し替える（生成中も今の素材は読める）
         tmp = CACHE_DIR / f"{j['key']}.tmp.wav"
         sf.write(tmp, loop, self.sr, subtype="PCM_16")
         os.replace(tmp, CACHE_DIR / f"{j['key']}.wav")
@@ -203,7 +254,7 @@ class Engine:
         meta.update(model=MODEL_NAME, steps=STEPS, generate_seconds=round(dt, 1))
         (CACHE_DIR / f"{j['key']}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
         r = dt / total
-        self.rate = r if self.rate is None else 0.5 * self.rate + 0.5 * r
+        self.rate = 0.5 * self.rate + 0.5 * r if self.rate else r
         self._save_rate()
         print(f"done in {dt:.0f}s", flush=True)
 
@@ -212,7 +263,7 @@ ENGINE: Engine
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "nature-sound/0.1"
+    server_version = "nature-sound/0.2"
 
     def log_message(self, fmt, *args):  # アクセスログは出さない
         pass
@@ -262,13 +313,12 @@ class Handler(BaseHTTPRequestHandler):
             layer = body.get("layer")
             if layer not in BY_ID:
                 raise ValueError("unknown layer")
-            seed = max(0, min(MAX_SEED, int(body.get("seed", 1))))
         except (ValueError, TypeError, json.JSONDecodeError) as e:
             return self._json({"error": f"bad request: {e}"}, 400)
         if self.path == "/api/lookup":
-            return self._json(ENGINE.describe(layer, body.get("gen"), seed))
+            return self._json(ENGINE.describe(layer, body.get("gen")))
         if self.path == "/api/generate":
-            return self._json(ENGINE.submit(layer, body.get("gen"), seed))
+            return self._json(ENGINE.submit(layer, body.get("gen"), replace=bool(body.get("replace"))))
         self._json({"error": "not found"}, 404)
 
 

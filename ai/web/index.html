@@ -98,7 +98,7 @@ footer p{margin:0 0 6px;max-width:80ch}
 <main class="wrap grid" id="grid"></main>
 
 <footer class="wrap">
-  <p>生成はこのPCの CPU で 1件ずつ順番に行います。生成した素材は ai/cache/ に保存され、同じ条件なら次からはすぐに再生できます。「別バージョン」は乱数シードを変えて同じ条件で作り直します。</p>
+  <p>生成はこのPCの CPU で 1件ずつ順番に行います。生成した素材は ai/cache/ に保存され、同じ条件なら次からはすぐに再生できます。素材は条件ごとに 1つで、「作り直す」を押すと確認のうえ新しい素材に置き換えます。</p>
   <p>書き出したミックスは、そのままリピート再生しても継ぎ目が出ないように作っています。</p>
 </footer>
 
@@ -122,11 +122,11 @@ let SCHEMA=[],S=null,playing=false,endAt=0,iv=null;
 const RT={}; // 音の種類ごとの実行時状態
 
 /* ---------- 状態 ---------- */
-function def(){const L={};SCHEMA.forEach(l=>{const g={};l.gen.forEach(p=>g[p.id]=p.default);L[l.id]={on:false,vol:.7,dist:.3,width:1,gen:g,seed:1}});return{master:.8,timer:0,preset:'',L}}
+function def(){const L={};SCHEMA.forEach(l=>{const g={};l.gen.forEach(p=>g[p.id]=p.default);L[l.id]={on:false,vol:.7,dist:.3,width:1,gen:g}});return{master:.8,timer:0,preset:'',L}}
 function merge(d){const s=def();if(!d||typeof d!=='object')return null;
  ['master','timer'].forEach(k=>{if(typeof d[k]==='number')s[k]=d[k]});if(typeof d.preset==='string')s.preset=d.preset;
  SCHEMA.forEach(l=>{const x=d.L&&d.L[l.id],o=s.L[l.id];if(!x)return;if(typeof x.on==='boolean')o.on=x.on;
-  ['vol','dist','width','seed'].forEach(k=>{if(typeof x[k]==='number')o[k]=x[k]});
+  ['vol','dist','width'].forEach(k=>{if(typeof x[k]==='number')o[k]=x[k]});
   l.gen.forEach(p=>{const v=x.gen&&x.gen[p.id];if(Number.isInteger(v)&&v>=0&&v<p.options.length)o.gen[p.id]=v})});return s}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
@@ -163,9 +163,9 @@ function startSrc(id,buf){ // 新しい素材にクロスフェードで切り�
 /* ---------- 生成と読み込み ---------- */
 async function refresh(id){
  const l=S.L[id],r=RT[id];let d;
- try{d=await api('/api/lookup',{layer:id,gen:l.gen,seed:l.seed})}catch(e){return setSt(id,'error','サーバーに接続できません')}
+ try{d=await api('/api/lookup',{layer:id,gen:l.gen})}catch(e){return setSt(id,'error','サーバーに接続できません')}
  r.desc=d;$('pr-'+id).textContent=d.prompt;
- if(d.key===r.bufKey)return setSt(id,'ready');
+ if(d.key===r.bufKey&&d.ver===r.bufVer)return setSt(id,'ready'); // 作り直されていれば ver が変わり、読み込み直す
  if(d.cached)return loadAudio(id,d);
  if(r.job&&r.job.key===d.key)return paint(id);
  setSt(id,'none')}
@@ -173,24 +173,26 @@ async function loadAudio(id,d){
  const r=RT[id];setSt(id,'loading');
  try{const ab=await(await fetch(d.url)).arrayBuffer(),buf=await ctx.decodeAudioData(ab);
   if(!r.desc||r.desc.key!==d.key)return; // 読み込み中に別の設定へ変わった
-  r.buf=buf;r.bufKey=d.key;startSrc(id,buf);setSt(id,'ready')}
+  r.buf=buf;r.bufKey=d.key;r.bufVer=d.ver;r.bufDesc={gen:d.gen};startSrc(id,buf);setSt(id,'ready')}
  catch(e){setSt(id,'error','素材を読み込めませんでした')}}
-async function generate(id){
+async function generate(id,replace=false){
  const l=S.L[id],r=RT[id];
- try{const j=await api('/api/generate',{layer:id,gen:l.gen,seed:l.seed});
+ try{const j=await api('/api/generate',{layer:id,gen:l.gen,replace});
   if(j.state==='done')return loadAudio(id,j);
   if(j.state==='error')return setSt(id,'error',j.error);
   r.job=j;paint(id)}catch(e){setSt(id,'error','サーバーに接続できません')}}
 async function poll(){
  for(const id of Object.keys(RT)){const r=RT[id],j=r.job;if(!j||!j.id)continue;
   try{const n=await api('/api/jobs/'+j.id);r.job=n;
-   if(n.state==='done'){r.job=null;if(r.desc&&r.desc.key===n.key)await loadAudio(id,n);else paint(id)}
+   if(n.state==='done'){r.job=null;if(r.desc&&r.desc.key===n.key)await refresh(id);else paint(id)}
    else if(n.state==='error'){r.job=null;setSt(id,'error',n.error)}
    else paint(id)}catch(e){}}}
 function setSt(id,st,err){RT[id].st=st;RT[id].err=err||'';paint(id)}
 
 /* ---------- 画面 ---------- */
 const fmtMix=(k,v)=>k==='width'?Math.round(v*100)+'%':Math.round(v*100)+'%';
+// 素材の条件を「秋の虫の合奏・少し」のような表示名にする
+const cond=(id,d)=>{const l=SCHEMA.find(x=>x.id===id);return l.gen.map(p=>p.options[d.gen[p.id]]??'?').join('・')};
 const sec=s=>s>=90?Math.floor(s/60)+'分'+String(Math.round(s%60)).padStart(2,'0')+'秒':Math.round(s)+'秒';
 function build(){
  $('grid').innerHTML=SCHEMA.map(l=>`<section class="card" id="c-${l.id}" aria-labelledby="h-${l.id}">
@@ -199,7 +201,7 @@ function build(){
   ${MIX.map(m=>`<div class="row"><label for="${l.id}-${m.id}">${m.name}</label><input type="range" id="${l.id}-${m.id}" min="${m.min}" max="${m.max}" step="${m.step}"><output id="${l.id}-${m.id}-o"></output></div>`).join('')}
   <div class="st"><span class="msg" id="msg-${l.id}"></span>
    <button class="btn main" type="button" data-act="gen" data-l="${l.id}" id="gen-${l.id}">この設定で生成</button>
-   <button class="btn" type="button" data-act="var" data-l="${l.id}">別バージョン</button>
+   <button class="btn" type="button" data-act="redo" data-l="${l.id}" id="redo-${l.id}" hidden>作り直す</button>
    <div class="prog" id="pg-${l.id}" hidden><i></i></div></div>
   <details><summary>プロンプト</summary><p id="pr-${l.id}"></p></details></section>`).join('');
  $('chips').innerHTML=Object.keys(PRESETS).map(k=>`<button type="button" data-p="${esc(k)}">${esc(k)}</button>`).join('');
@@ -213,21 +215,23 @@ function syncAll(){
 function paint(id){
  const r=RT[id],o=S.L[id],j=r.job,m=$('msg-'+id),pg=$('pg-'+id),gb=$('gen-'+id);
  $('c-'+id).classList.toggle('off',!o.on);
- let t='',showGen=false,prog=null;const old=r.buf&&r.desc&&r.bufKey!==r.desc.key?'（いまは前の設定の音を再生中）':'';
- if(j&&r.desc&&j.key===r.desc.key){
-  if(j.state==='queued')t=`<b>順番待ち</b>（${j.position||1}番目）${old}`;
-  else{const e=j.elapsed||0,est=j.estimate;t=`<b>生成中</b> ${sec(e)}`+(est?` / 目安 ${sec(est)}`:'')+old;prog=est?Math.min(.97,e/est):null}}
- else if(r.st==='ready')t=`<b class="ok">生成済み</b> · バージョン ${o.seed}`;
+ let t='',showGen=false,prog=null;const old=r.buf&&r.bufDesc&&r.desc&&r.bufKey!==r.desc.key?`（いまは「${esc(cond(id,r.bufDesc))}」${playing&&o.on?'を再生中':'が読み込まれています'}）`:'';
+ const busy=!!(j&&r.desc&&j.key===r.desc.key);
+ if(busy){
+  const w=j.replace?'作り直し':'生成',keep=j.replace&&r.bufKey===j.key?`（できるまで今の素材${playing&&o.on?'を再生します':'を使います'}）`:old;
+  if(j.state==='queued')t=`<b>${w}の順番待ち</b>（${j.position||1}番目）${keep}`;
+  else{const e=j.elapsed||0,est=j.estimate;t=`<b>${w}中</b> ${sec(e)}`+(est?` / 目安 ${sec(est)}`:'')+keep;prog=est?Math.min(.97,e/est):null}}
+ else if(r.st==='ready')t='<b class="ok">生成済み</b>';
  else if(r.st==='loading')t='<b>読み込み中…</b>';
  else if(r.st==='error'){t=`<b>エラー</b> ${esc(r.err)}`;showGen=true}
  else{t=`この設定の素材はまだありません${old}`;showGen=true}
- m.innerHTML=t;gb.hidden=!showGen;
+ m.innerHTML=t;gb.hidden=!showGen;$('redo-'+id).hidden=!(r.st==='ready'&&!busy);
  pg.hidden=prog===null;if(prog!==null)pg.firstElementChild.style.width=(prog*100).toFixed(1)+'%';
  updateGenAll()}
 function missing(){return SCHEMA.filter(l=>S.L[l.id].on&&RT[l.id].st!=='ready'&&!(RT[l.id].job&&RT[l.id].desc&&RT[l.id].job.key===RT[l.id].desc.key)&&RT[l.id].st!=='loading').map(l=>l.id)}
 function updateGenAll(){const n=missing().length,b=$('genall');b.disabled=!n;b.textContent=n?`未生成の素材をまとめて生成（${n}件）`:'未生成の素材はありません'}
 function status(){let t='停止中';if(playing){t='再生中';if(endAt){const r=Math.max(0,Math.ceil((endAt-Date.now())/1000));t+=` · 残り ${Math.floor(r/60)}:${String(r%60).padStart(2,'0')}`}}if($('stat').textContent!==t)$('stat').textContent=t}
-function ui(){$('plbl').textContent=playing?'停止':'再生';$('pico').setAttribute('d',playing?'M4 3h4v14H4zM12 3h4v14h-4z':'M5 3l12 7-12 7z');status()}
+function ui(){$('plbl').textContent=playing?'停止':'再生';$('pico').setAttribute('d',playing?'M4 3h4v14H4zM12 3h4v14h-4z':'M5 3l12 7-12 7z');status();SCHEMA.forEach(l=>paint(l.id))}
 let bannerSt='';
 async function serverStatus(){
  let s;try{s=await api('/api/status')}catch(e){s={state:'down'}}
@@ -263,7 +267,8 @@ function bind(){
  $('grid').addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
   if(t.dataset.p&&t.dataset.l){const o=S.L[t.dataset.l];o.gen[t.dataset.p]=+t.dataset.i;S.preset='';save();syncAll();refresh(t.dataset.l);return}
   const id=t.dataset.l;if(t.dataset.act==='gen')generate(id);
-  if(t.dataset.act==='var'){S.L[id].seed=(S.L[id].seed%100000)+1;save();refresh(id).then(()=>{if(RT[id].st==='none')generate(id)})}});
+  if(t.dataset.act==='redo'){const name=SCHEMA.find(x=>x.id===id).name;
+   if(confirm(`${name}「${cond(id,S.L[id])}」の素材を作り直しますか？\n\n新しい素材ができたら、今の素材と置き換えます（今の素材は残りません）。`))generate(id,true)}});
  $('grid').addEventListener('input',e=>{const m=/^(\w+)-(on|vol|dist|width)$/.exec(e.target.id);if(!m)return;const [,id,k]=m,o=S.L[id];
   o[k]=k==='on'?e.target.checked:parseFloat(e.target.value);if(k!=='on')$(`${id}-${k}-o`).textContent=fmtMix(k,o[k]);
   RT[id].ch.set(o,true);S.preset='';save();paint(id);document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed','false'))});
