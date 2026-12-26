@@ -3,7 +3,7 @@
    ブラウザ版は 1 ファイルで動くよう、このファイルの中身を埋め込んでいる。ここを直したら tools/embed_dsp.py で埋め込み直す。
    音量・距離・広がり・残響はミキサー側でかけるので、ここでは音源だけを作る。
    使い方: const dsp = NatureDSP.create(audioContext); const e = dsp.make('rain', destNode);
-           if(e.set) e.set(params); 再生中は 50ms ほどの間隔で NatureDSP.pump(e, params, ctx.currentTime, 先読み秒数) を呼ぶ。 */
+           if(e.set) e.set(params); 再生中は NatureDSP.ticker で 50ms ごとに NatureDSP.pump(e, params, ctx.currentTime, 先読み秒数) を呼ぶ。 */
 window.NatureDSP = (() => {
 const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random());
 const lerpAt=(a,z)=>{const i=Math.max(0,Math.min(a.length-1,z)),j=Math.floor(i),k=Math.min(a.length-1,j+1);return a[j]+(a[k]-a[j])*(i-j)}; // 表の値を、段階の途中（1.5 番目など）は直線でつないで読む
@@ -380,8 +380,15 @@ function limit(c){const pre=c.createGain(),sh=c.createWaveShaper(),n=4097;pre.ga
  pre.connect(sh);return{in:pre,out:sh}}
 
 // 再生中に呼ぶ。now から ahead 秒先まで、0.05 秒ずつ区切って発音を予約する。
-// 画面が裏に回るとブラウザがタイマーを 1 秒間隔ほどに間引くので、ahead を長くする。それでも区切りは変えず、風や火の揺れ方が変わらないようにする
+// ahead は 0.3〜0.4 秒にとどめる。予約した粒の音は鳴る前から計算の対象になるので、2 秒も先まで予約すると計算が間に合わず、音が途切れる
 function pump(e,p,now,ahead){if(!(e.pt>=now))e.pt=now;while(e.pt<now+ahead){e.tick(e.pt,e.pt+.05,p);e.pt+=.05}}
+
+// fn を ms ごとに呼び続け、止める関数を返す。画面が裏に回るとふつうのタイマーは 1 秒間隔ほどに間引かれることがあるので、
+// 間引かれない Web Worker に時計をまかせる（Worker が使えない環境ではふつうのタイマーで代用）
+function ticker(fn,ms){let id=0,w=null,url='';
+ const plain=()=>{if(!id)id=setInterval(fn,ms)};
+ try{url=URL.createObjectURL(new Blob([`setInterval(()=>postMessage(0),${ms})`],{type:'text/javascript'}));w=new Worker(url);w.onmessage=()=>fn();w.onerror=()=>{w.terminate();plain()}}catch(e){plain()}
+ return()=>{if(w){w.onmessage=null;w.terminate()}if(url)URL.revokeObjectURL(url);clearInterval(id);id=1}}
 
 // OfflineAudioContext で T 秒を描画する。全部の発音を先に予約すると部品が数万個になって極端に遅いので、
 // 0.25 秒ごとに描画を止め、次の 0.25 秒ぶんだけ予約する
@@ -393,5 +400,5 @@ function render(oc,id,g,T,dest=oc.destination){
  for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{step5(t);oc.resume()});
  return oc.startRendering()}
 
-return{create,render,pump,limit,level,MAP,TABLE,trim};
+return{create,render,pump,ticker,limit,level,MAP,TABLE,trim};
 })();

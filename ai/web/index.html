@@ -180,7 +180,7 @@ function setSource(id){ // 0.5秒ほどで切り替える
  r.aiG.gain.setTargetAtTime(dsp?0:1,t,.15);const k=dsp?NatureDSP.trim(id,S.L[id].gen):0,cur=r.dspG.gain.value;
  r.dspG.gain.setTargetAtTime(k,t,id==='waves'&&cur>.01&&k>cur?4:.15)} // 波を小さくしたとき、砕けている途中の大波まで持ち上げないよう、補正はゆっくり上げる
 function dspTick(){
- if(!playing)return;const now=ctx.currentTime,ahead=document.hidden?2.2:.35;
+ if(!playing)return;const now=ctx.currentTime,ahead=document.hidden?.4:.35;
  SCHEMA.forEach(l=>{const r=RT[l.id],o=S.L[l.id];if(r.dsp&&o.src==='dsp'&&o.on)NatureDSP.pump(r.dsp,dspP(l.id),now,ahead)})}
 
 /* ---------- 生成と読み込み ---------- */
@@ -324,7 +324,7 @@ async function boot(){
  S=merge(load())||null;if(!S){S=def();S=applyPreset('海辺の夜')}
  build();bind();syncAll();ui();serverStatus();
  await Promise.all(SCHEMA.map(l=>refresh(l.id)));
- setInterval(poll,1000);setInterval(serverStatus,3000);setInterval(tick,250);setInterval(dspTick,50)}
+ setInterval(poll,1000);setInterval(serverStatus,3000);setInterval(tick,250);NatureDSP.ticker(dspTick,50)}
 boot();
 }
 </script>
