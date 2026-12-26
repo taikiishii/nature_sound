@@ -34,14 +34,33 @@ def rotate_half(x: np.ndarray) -> tuple[np.ndarray, int]:
     return np.concatenate([x[h:], x[:h]], axis=0), x.shape[0] - h
 
 
-def normalize_rms(x: np.ndarray, target_dbfs: float = -20.0, peak_limit: float = 0.98) -> np.ndarray:
-    """素材ごとの音量をそろえる（ミキサーの音量スライダーの意味を一定にするため）。"""
+def soft_limit(x: np.ndarray, knee: float = 0.7, ceiling: float = 0.98) -> np.ndarray:
+    """knee を超える部分だけを tanh でなめらかに丸め、ceiling を超えないようにする。"""
+    a = np.abs(x)
+    over = a > knee
+    room = ceiling - knee
+    y = x.copy()
+    y[over] = np.sign(x[over]) * (knee + room * np.tanh((a[over] - knee) / room))
+    return y
+
+
+def normalize_rms(
+    x: np.ndarray, target_dbfs: float = -20.0, max_peak_squash_db: float = 9.0, ceiling: float = 0.98
+) -> np.ndarray:
+    """素材ごとの平均音量をそろえる（ミキサーの音量スライダーの意味を一定にするため）。
+
+    焚き火のパチッのような瞬間的なピークが大きい音は、ピークに合わせて全体を下げると
+    平均音量が上がらない。そこでピークを最大 max_peak_squash_db まで soft_limit で丸めて
+    目標の平均音量に近づける。それでも足りない分は全体を下げる。
+    """
+    x = x.astype(np.float32)
     rms = float(np.sqrt(np.mean(x.astype(np.float64) ** 2)) + 1e-12)
     g = 10 ** (target_dbfs / 20) / rms
     peak = float(np.max(np.abs(x)) * g)
-    if peak > peak_limit:
-        g *= peak_limit / peak
-    return (x * g).astype(np.float32)
+    allowed = ceiling * 10 ** (max_peak_squash_db / 20)
+    if peak > allowed:
+        g *= allowed / peak
+    return soft_limit(x * g, ceiling=ceiling).astype(np.float32)
 
 
 def seam_jump(x: np.ndarray, sr: int, ms: float = 20.0) -> float:

@@ -13,8 +13,8 @@
 | 音の作り方 | Web Audio API でリアルタイムに合成 | Stable Audio 3 small-sfx で生成し、ループ素材にする |
 | 必要なもの | ブラウザだけ | Python 3.12、約3.5GBのモデル（GPU不要） |
 | パラメータ | 連続値のスライダーで即時に反映 | 段階で選び、選択に応じて再生成 |
-| 本物らしさ | そこそこ | 高い（録音に近い） |
-| 状態 | 動作する | 生成とループ化のテスト段階 |
+| 生成にかかる時間 | なし（リアルタイム） | 60秒の素材1つにつき約1〜1.5分（CPU、生成済みならすぐ） |
+| 状態 | 動作する | ローカルのサーバーと画面が動作する（試作） |
 
 ## ブラウザ版
 
@@ -45,20 +45,42 @@ GitHub Pages で公開しています: <https://taikiishii.github.io/nature_soun
 
 ## AI版（開発中）
 
-GPUのないPCでも、パラメータからAIで環境音を生成し、約60秒のステレオのループ素材にして連続再生することを目指しています。
+GPUのないPCでも、パラメータからAIで環境音を生成し、60秒のステレオのループ素材にして重ねて連続再生します。
 
 ```text
 パラメータ（段階の選択）
   → プロンプト（ai/layers.py）
   → Stable Audio 3 small-sfx で 64秒のステレオ音声を生成（CPU）
-  → 末尾4秒を先頭にクロスフェードして 60秒のループ素材にする（ai/looping.py）
-  → 音の種類ごとの素材を重ね、音量・距離・広がりを即時に調整して再生（予定）
+  → 末尾4秒を先頭にクロスフェードして 60秒のループ素材にし、平均音量をそろえる（ai/looping.py）
+  → ai/cache/ に保存（同じプロンプト＋シードなら再利用）
+  → 画面で音の種類ごとの素材を重ね、音量・距離・広がりを即時に調整して再生（ai/web/index.html）
 ```
+
+### 使い方
+
+セットアップ（下記）が済んでいれば、`ai/start.bat` をダブルクリックするとサーバーが起動し、ブラウザで <http://127.0.0.1:8765/> が開きます。
+
+1. プリセットを選ぶか、音の種類ごとにオン・オフと条件（雨量、波の大きさなど）を選ぶ
+2. 「未生成の素材をまとめて生成」か、各カードの「この設定で生成」を押す（1件ずつ順番に生成）
+3. 「再生」を押す。生成が終わった素材から、2秒のクロスフェードで切り替わって鳴り始める
+4. 音量・距離・広がりのスライダーは再生成なしですぐ反映。「別バージョン」は同じ条件で乱数シードを変えて作り直す
+5. 「60秒のミックスを書き出す」で、今の組み合わせを継ぎ目なくループできる WAV として保存できる
+
+テスト環境（Intel Core Ultra 7 165U、GPUなし、メモリ32GB）での実測値:
+
+| 項目 | 時間 |
+| --- | --- |
+| 初回のモデルのダウンロードと読み込み | 約12分 |
+| 2回目以降のサーバー起動からモデルの準備完了まで | 数分 |
+| 64秒の音声の生成 | 約66〜97秒 |
 
 ### ファイル
 
 | ファイル | 内容 |
 | --- | --- |
+| [`ai/server.py`](ai/server.py) | ローカルサーバー（標準ライブラリのみ、127.0.0.1 のみで待ち受け）。生成の順番待ち、キャッシュ、画面の配信 |
+| [`ai/web/index.html`](ai/web/index.html) | 操作画面。Web Audio API で素材を重ね、残響・距離・広がりを付けて再生、ミックスを書き出し |
+| [`ai/start.bat`](ai/start.bat) | Windows 用の起動ファイル（`SA3_PYTHON` で Python の場所を変えられる） |
 | [`ai/layers.py`](ai/layers.py) | 6種類の音の、段階で選ぶパラメータとプロンプトの定義 |
 | [`ai/looping.py`](ai/looping.py) | ループ化（等パワークロスフェード、インペイント用の前後入れ替え）と音量の正規化 |
 | [`ai/gen_test.py`](ai/gen_test.py) | 生成速度と品質を確かめるテスト。結果は `ai/out/` に保存 |
@@ -84,9 +106,13 @@ uv pip install truststore   # プロキシ環境でなければ不要
 cd path/to/nature_sound/ai
 path/to/stable-audio-3/.venv/Scripts/python hf_login.py   # macOS / Linux は .venv/bin/python
 
-# 4. テスト生成（初回はモデル約3.5GBをダウンロード）
-path/to/stable-audio-3/.venv/Scripts/python gen_test.py --layers rain waves fire --duration 60
+# 4. 起動（初回はモデル約3.5GBをダウンロード）
+path/to/stable-audio-3/.venv/Scripts/python server.py
+#    Windows で Stable Audio 3 を %USERPROFILE%\sa3\stable-audio-3 に置いた場合は ai/start.bat でもよい
+#    モデルなしで画面だけ確かめるときは: python server.py --no-model
 ```
+
+生成した素材は `ai/cache/` に 1つ約10MBで保存されます（git の管理対象外）。保存先は環境変数 `NATURE_SOUND_CACHE` で変えられます。
 
 ## ライセンス
 

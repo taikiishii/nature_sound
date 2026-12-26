@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 環境音ミキサー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a1c21;--pn:#102a31;--ln:#21454e;--ink:#e8f1ee;--mu:#9bb5b0;--ac:#ff6b3d;--ac2:#ffc15e;--ok:#7fd1a8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Maru Gothic","Hiragino Maru Gothic ProN","Yu Gothic UI",sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(3vw,16px);padding-right:max(3vw,16px)}
+header.wrap{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 24px;padding-top:24px;padding-bottom:12px}
+.hd{flex:1 1 360px}
+h1{font-size:clamp(30px,4.6vw,46px);line-height:1.05;margin:0}
+header p{margin:10px 0 0;color:var(--mu);max-width:64ch}
+.pl{display:flex;align-items:center;gap:14px}
+#play{display:inline-flex;align-items:center;gap:10px;min-height:56px;padding:0 28px 0 22px;border:0;border-radius:999px;background:var(--ac);color:#1d0b03;font-family:inherit;font-weight:700;font-size:19px;cursor:pointer}
+#play svg{width:20px;height:20px}
+#stat{color:var(--mu);font-size:15px;font-variant-numeric:tabular-nums}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ac2);outline-offset:2px}
+#banner{margin-top:4px}
+#banner div{background:#16343c;border-radius:14px;padding:12px 16px;color:var(--ink);font-size:15px}
+#banner div.err{background:#4a1f17}
+.bar{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;padding-top:14px;padding-bottom:6px}
+.chips{display:flex;gap:8px;overflow-x:auto;flex:1 1 100%;padding:4px 2px}
+.chips button,.btn{flex:none;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--ln);background:transparent;color:var(--ink);font-family:inherit;font-size:15px;cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.main{background:var(--ac2);color:#241500;border-color:var(--ac2);font-weight:700}
+.btn:disabled{opacity:.45;cursor:default}
+.mst{display:flex;gap:10px 20px;flex-wrap:wrap;align-items:center;flex:1 1 520px}
+.mst .row{flex:1 1 240px}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;padding-top:12px;padding-bottom:32px}
+.card{background:var(--pn);border-radius:18px;padding:16px 18px 14px;display:flex;flex-direction:column;gap:6px}
+.card.off{opacity:.6}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h2{font-size:22px;margin:0;line-height:1.2}
+.row{display:grid;grid-template-columns:6.4em minmax(0,1fr) 3.4em;align-items:center;gap:10px;min-height:40px}
+.row label,.gl{font-size:15px;color:var(--mu)}
+output{font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:30px;accent-color:var(--ac);margin:0;cursor:pointer}
+.g{display:grid;grid-template-columns:6.4em minmax(0,1fr);gap:10px;align-items:center}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--ln);background:var(--bg);color:var(--ink);font-family:inherit;font-size:15px;cursor:pointer}
+.seg button[aria-checked=true]{background:var(--ac);border-color:var(--ac);color:#1d0b03;font-weight:700}
+.st{margin-top:6px;border-top:1px solid var(--ln);padding-top:10px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.st .msg{flex:1 1 180px;font-size:14px;color:var(--mu)}
+.st .msg b{color:var(--ink);font-weight:500}
+.st .msg b.ok{color:var(--ok)}
+.prog{height:6px;border-radius:3px;background:var(--ln);overflow:hidden;flex:1 1 100%}
+.prog i{display:block;height:100%;background:var(--ac2);width:0;transition:width .9s linear}
+details{font-size:13px;color:var(--mu)}
+summary{cursor:pointer;min-height:28px}
+details p{margin:4px 0 0;font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.sw{position:relative;display:inline-block;width:56px;height:32px;flex:none}
+.sw input{position:absolute;inset:-6px;opacity:0;margin:0;cursor:pointer;width:calc(100% + 12px);height:calc(100% + 12px)}
+.sw span{position:absolute;inset:0;border-radius:99px;background:var(--ln);pointer-events:none;transition:background .2s}
+.sw span::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:var(--ink);transition:transform .2s}
+.sw input:checked+span{background:var(--ac)}
+.sw input:checked+span::after{transform:translateX(24px)}
+.sw input:focus-visible+span{outline:3px solid var(--ac2);outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+footer{color:var(--mu);font-size:14px;padding-bottom:36px}
+footer p{margin:0 0 6px;max-width:80ch}
+@media (prefers-reduced-motion:reduce){.prog i,.sw span,.sw span::after{transition:none}}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <div class="hd">
+    <h1>AI 環境音ミキサー</h1>
+    <p>選んだ条件で Stable Audio 3 が 60秒のループ素材を作り、重ねて連続再生します。生成済みの組み合わせはすぐに切り替わり、音量・距離・広がりは再生成なしで変わります。</p>
+  </div>
+  <div class="pl">
+    <span id="stat" aria-live="polite">停止中</span>
+    <button id="play" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path id="pico" d="M5 3l12 7-12 7z" fill="currentColor"/></svg><span id="plbl">再生</span></button>
+  </div>
+</header>
+<div class="wrap" id="banner" aria-live="polite"></div>
+
+<div class="wrap bar">
+  <div class="chips" id="chips" role="group" aria-label="プリセット"></div>
+  <div class="mst">
+    <div class="row"><label for="master">全体の音量</label><input type="range" id="master" min="0" max="1" step="0.01"><output id="master-o"></output></div>
+    <div class="row" style="grid-template-columns:auto minmax(0,1fr)"><label for="timer">おやすみタイマー</label>
+      <select id="timer" style="font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--ln);border-radius:10px;min-height:40px;padding:0 10px"><option value="0">なし</option><option value="15">15分</option><option value="30">30分</option><option value="60">60分</option><option value="90">90分</option></select></div>
+  </div>
+  <div class="acts">
+    <button class="btn main" id="genall" type="button">未生成の素材をまとめて生成</button>
+    <button class="btn" id="export" type="button">60秒のミックスを書き出す</button>
+  </div>
+</div>
+
+<main class="wrap grid" id="grid"></main>
+
+<footer class="wrap">
+  <p>生成はこのPCの CPU で 1件ずつ順番に行います。生成した素材は ai/cache/ に保存され、同じ条件なら次からはすぐに再生できます。「別バージョン」は乱数シードを変えて同じ条件で作り直します。</p>
+  <p>書き出したミックスは、そのままリピート再生しても継ぎ目が出ないように作っています。</p>
+</footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY='nature-sound-ai-v1';
+const MIX=[{id:'vol',name:'音量',min:0,max:1,step:.01},{id:'dist',name:'距離',min:0,max:1,step:.01},{id:'width',name:'広がり',min:0,max:1.5,step:.01}];
+// プリセット: 生成用パラメータは選択肢の番号（ai/layers.py の順）
+const PRESETS={
+ '海辺の夜':{waves:{on:true,vol:.8,dist:.3,gen:{size:1,shore:0}},wind:{on:true,vol:.35,dist:.4,gen:{strength:0,place:1}},insects:{on:true,vol:.4,dist:.5,gen:{kind:2,density:0}}},
+ '雨の山小屋':{rain:{on:true,vol:.8,dist:.2,gen:{amount:2,surface:1,thunder:0}},fire:{on:true,vol:.6,dist:.2,gen:{size:1,crackle:1,place:1}},wind:{on:true,vol:.3,dist:.5,gen:{strength:1,place:2}}},
+ '秋の夜長':{insects:{on:true,vol:.7,dist:.3,gen:{kind:0,density:1}},stream:{on:true,vol:.4,dist:.6,gen:{flow:1,perspective:1}},wind:{on:true,vol:.2,dist:.6,gen:{strength:0,place:0}}},
+ 'キャンプ':{fire:{on:true,vol:.8,dist:.15,gen:{size:1,crackle:1,place:0}},stream:{on:true,vol:.5,dist:.4,gen:{flow:1,perspective:0}},insects:{on:true,vol:.35,dist:.5,gen:{kind:1,density:0}}},
+ '森のせせらぎ':{stream:{on:true,vol:.8,dist:.2,gen:{flow:2,perspective:0}},wind:{on:true,vol:.3,dist:.5,gen:{strength:0,place:0}},insects:{on:true,vol:.25,dist:.6,gen:{kind:3,density:0}}},
+ '嵐':{waves:{on:true,vol:.9,dist:.3,gen:{size:3,shore:2}},wind:{on:true,vol:.8,dist:.3,gen:{strength:3,place:0}},rain:{on:true,vol:.8,dist:.2,gen:{amount:3,surface:0,thunder:1}}}
+};
+
+let SCHEMA=[],S=null,playing=false,endAt=0,iv=null;
+const RT={}; // 音の種類ごとの実行時状態
+
+/* ---------- 状態 ---------- */
+function def(){const L={};SCHEMA.forEach(l=>{const g={};l.gen.forEach(p=>g[p.id]=p.default);L[l.id]={on:false,vol:.7,dist:.3,width:1,gen:g,seed:1}});return{master:.8,timer:0,preset:'',L}}
+function merge(d){const s=def();if(!d||typeof d!=='object')return null;
+ ['master','timer'].forEach(k=>{if(typeof d[k]==='number')s[k]=d[k]});if(typeof d.preset==='string')s.preset=d.preset;
+ SCHEMA.forEach(l=>{const x=d.L&&d.L[l.id],o=s.L[l.id];if(!x)return;if(typeof x.on==='boolean')o.on=x.on;
+  ['vol','dist','width','seed'].forEach(k=>{if(typeof x[k]==='number')o[k]=x[k]});
+  l.gen.forEach(p=>{const v=x.gen&&x.gen[p.id];if(Number.isInteger(v)&&v>=0&&v<p.options.length)o.gen[p.id]=v})});return s}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
+function applyPreset(k){const s=def(),P=PRESETS[k];SCHEMA.forEach(l=>{const o=s.L[l.id],p=P[l.id];if(p){Object.assign(o,p,{gen:Object.assign(o.gen,p.gen)})}});s.master=S?S.master:.8;s.timer=S?S.timer:0;s.preset=k;return s}
+
+/* ---------- API ---------- */
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});if(!r.ok)throw new Error((await r.text())||r.status);return r.json()}
+
+/* ---------- 音声 ---------- */
+const ctx=new(window.AudioContext||window.webkitAudioContext)();
+function ir(c,sec){const sr=c.sampleRate,n=sr*sec|0,b=c.createBuffer(2,n,sr);for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3)*.5}return b}
+function bus(c){ // 全体: master → リミッター → 出力、残響
+ const m=c.createGain(),lim=c.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=2;lim.ratio.value=20;lim.attack.value=.003;lim.release.value=.25;
+ m.connect(lim);lim.connect(c.destination);const rv=c.createConvolver();rv.buffer=ir(c,2.8);const rg=c.createGain();rg.gain.value=.5;rv.connect(rg);rg.connect(m);return{m,rv}}
+function chain(c,out,rv){ // 音の種類ごと: 入力 → 広がり（L/R 行列）→ 距離（高域カット）→ 音量 → 出力、距離に応じて残響へ
+ const inp=c.createGain(),sp=c.createChannelSplitter(2),mg=c.createChannelMerger(2),g=()=>c.createGain(),ll=g(),lr=g(),rl=g(),rr=g(),lp=c.createBiquadFilter(),vol=g(),snd=g();
+ inp.connect(sp);sp.connect(ll,0);sp.connect(lr,0);sp.connect(rl,1);sp.connect(rr,1);ll.connect(mg,0,0);lr.connect(mg,0,1);rl.connect(mg,0,0);rr.connect(mg,0,1);
+ lp.type='lowpass';lp.Q.value=.5;mg.connect(lp);lp.connect(vol);vol.connect(out);vol.connect(snd);snd.connect(rv);vol.gain.value=0;
+ const set=(p,smooth)=>{const a=(1+p.width)/2,b=(1-p.width)/2,lv=p.on?p.vol*p.vol*(1-.35*p.dist):0,
+   vals=[[ll.gain,a],[rr.gain,a],[lr.gain,b],[rl.gain,b],[lp.frequency,18000*Math.pow(.12,p.dist)],[snd.gain,.04+.5*p.dist],[vol.gain,lv]];
+  vals.forEach(([prm,v])=>smooth?prm.setTargetAtTime(v,c.currentTime,.15):prm.value=v)};
+ return{inp,set}}
+const B=bus(ctx);B.m.gain.value=0;
+const curve=n=>{const a=new Float32Array(64);for(let i=0;i<64;i++)a[i]=n?Math.cos(i/63*Math.PI/2):Math.sin(i/63*Math.PI/2);return a};
+function fade(prm,t,out){ // 2秒の等パワーフェード。前のフェードの途中なら直線フェードで代用する
+ try{prm.cancelScheduledValues(t);prm.setValueCurveAtTime(curve(out),t,2)}
+ catch(e){const v=prm.value;prm.cancelScheduledValues(0);prm.setValueAtTime(v,t);prm.linearRampToValueAtTime(out?0:1,t+2)}}
+function startSrc(id,buf){ // 新しい素材にクロスフェードで切り替える
+ const r=RT[id],t=ctx.currentTime+.05,s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=buf;s.loop=true;g.gain.value=0;s.connect(g);g.connect(r.ch.inp);
+ fade(g.gain,t,false);s.start(t);
+ if(r.src){fade(r.src.g.gain,t,true);r.src.s.stop(t+2.1)}
+ r.src={s,g}}
+
+/* ---------- 生成と読み込み ---------- */
+async function refresh(id){
+ const l=S.L[id],r=RT[id];let d;
+ try{d=await api('/api/lookup',{layer:id,gen:l.gen,seed:l.seed})}catch(e){return setSt(id,'error','サーバーに接続できません')}
+ r.desc=d;$('pr-'+id).textContent=d.prompt;
+ if(d.key===r.bufKey)return setSt(id,'ready');
+ if(d.cached)return loadAudio(id,d);
+ if(r.job&&r.job.key===d.key)return paint(id);
+ setSt(id,'none')}
+async function loadAudio(id,d){
+ const r=RT[id];setSt(id,'loading');
+ try{const ab=await(await fetch(d.url)).arrayBuffer(),buf=await ctx.decodeAudioData(ab);
+  if(!r.desc||r.desc.key!==d.key)return; // 読み込み中に別の設定へ変わった
+  r.buf=buf;r.bufKey=d.key;startSrc(id,buf);setSt(id,'ready')}
+ catch(e){setSt(id,'error','素材を読み込めませんでした')}}
+async function generate(id){
+ const l=S.L[id],r=RT[id];
+ try{const j=await api('/api/generate',{layer:id,gen:l.gen,seed:l.seed});
+  if(j.state==='done')return loadAudio(id,j);
+  if(j.state==='error')return setSt(id,'error',j.error);
+  r.job=j;paint(id)}catch(e){setSt(id,'error','サーバーに接続できません')}}
+async function poll(){
+ for(const id of Object.keys(RT)){const r=RT[id],j=r.job;if(!j||!j.id)continue;
+  try{const n=await api('/api/jobs/'+j.id);r.job=n;
+   if(n.state==='done'){r.job=null;if(r.desc&&r.desc.key===n.key)await loadAudio(id,n);else paint(id)}
+   else if(n.state==='error'){r.job=null;setSt(id,'error',n.error)}
+   else paint(id)}catch(e){}}}
+function setSt(id,st,err){RT[id].st=st;RT[id].err=err||'';paint(id)}
+
+/* ---------- 画面 ---------- */
+const fmtMix=(k,v)=>k==='width'?Math.round(v*100)+'%':Math.round(v*100)+'%';
+const sec=s=>s>=90?Math.floor(s/60)+'分'+String(Math.round(s%60)).padStart(2,'0')+'秒':Math.round(s)+'秒';
+function build(){
+ $('grid').innerHTML=SCHEMA.map(l=>`<section class="card" id="c-${l.id}" aria-labelledby="h-${l.id}">
+  <div class="top"><h2 id="h-${l.id}">${esc(l.name)}</h2><label class="sw"><input type="checkbox" id="${l.id}-on"><span></span><b class="vh">${esc(l.name)}をオン</b></label></div>
+  ${l.gen.map(p=>`<div class="g"><span class="gl" id="gl-${l.id}-${p.id}">${esc(p.name)}</span><div class="seg" role="radiogroup" aria-labelledby="gl-${l.id}-${p.id}">${p.options.map((o,i)=>`<button type="button" role="radio" data-l="${l.id}" data-p="${p.id}" data-i="${i}">${esc(o)}</button>`).join('')}</div></div>`).join('')}
+  ${MIX.map(m=>`<div class="row"><label for="${l.id}-${m.id}">${m.name}</label><input type="range" id="${l.id}-${m.id}" min="${m.min}" max="${m.max}" step="${m.step}"><output id="${l.id}-${m.id}-o"></output></div>`).join('')}
+  <div class="st"><span class="msg" id="msg-${l.id}"></span>
+   <button class="btn main" type="button" data-act="gen" data-l="${l.id}" id="gen-${l.id}">この設定で生成</button>
+   <button class="btn" type="button" data-act="var" data-l="${l.id}">別バージョン</button>
+   <div class="prog" id="pg-${l.id}" hidden><i></i></div></div>
+  <details><summary>プロンプト</summary><p id="pr-${l.id}"></p></details></section>`).join('');
+ $('chips').innerHTML=Object.keys(PRESETS).map(k=>`<button type="button" data-p="${esc(k)}">${esc(k)}</button>`).join('');
+ SCHEMA.forEach(l=>{RT[l.id]={st:'none',ch:chain(ctx,B.m,B.rv)}})}
+function syncAll(){
+ SCHEMA.forEach(l=>{const o=S.L[l.id];$(l.id+'-on').checked=o.on;MIX.forEach(m=>{$(`${l.id}-${m.id}`).value=o[m.id];$(`${l.id}-${m.id}-o`).textContent=fmtMix(m.id,o[m.id])});
+  document.querySelectorAll(`#c-${l.id} .seg button`).forEach(b=>b.setAttribute('aria-checked',String(o.gen[b.dataset.p]===+b.dataset.i)));
+  RT[l.id].ch.set(o,true);paint(l.id)});
+ $('master').value=S.master;$('master-o').textContent=Math.round(S.master*100)+'%';$('timer').value=String(S.timer);
+ document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.p===S.preset)))}
+function paint(id){
+ const r=RT[id],o=S.L[id],j=r.job,m=$('msg-'+id),pg=$('pg-'+id),gb=$('gen-'+id);
+ $('c-'+id).classList.toggle('off',!o.on);
+ let t='',showGen=false,prog=null;const old=r.buf&&r.desc&&r.bufKey!==r.desc.key?'（いまは前の設定の音を再生中）':'';
+ if(j&&r.desc&&j.key===r.desc.key){
+  if(j.state==='queued')t=`<b>順番待ち</b>（${j.position||1}番目）${old}`;
+  else{const e=j.elapsed||0,est=j.estimate;t=`<b>生成中</b> ${sec(e)}`+(est?` / 目安 ${sec(est)}`:'')+old;prog=est?Math.min(.97,e/est):null}}
+ else if(r.st==='ready')t=`<b class="ok">生成済み</b> · バージョン ${o.seed}`;
+ else if(r.st==='loading')t='<b>読み込み中…</b>';
+ else if(r.st==='error'){t=`<b>エラー</b> ${esc(r.err)}`;showGen=true}
+ else{t=`この設定の素材はまだありません${old}`;showGen=true}
+ m.innerHTML=t;gb.hidden=!showGen;
+ pg.hidden=prog===null;if(prog!==null)pg.firstElementChild.style.width=(prog*100).toFixed(1)+'%';
+ updateGenAll()}
+function missing(){return SCHEMA.filter(l=>S.L[l.id].on&&RT[l.id].st!=='ready'&&!(RT[l.id].job&&RT[l.id].desc&&RT[l.id].job.key===RT[l.id].desc.key)&&RT[l.id].st!=='loading').map(l=>l.id)}
+function updateGenAll(){const n=missing().length,b=$('genall');b.disabled=!n;b.textContent=n?`未生成の素材をまとめて生成（${n}件）`:'未生成の素材はありません'}
+function status(){let t='停止中';if(playing){t='再生中';if(endAt){const r=Math.max(0,Math.ceil((endAt-Date.now())/1000));t+=` · 残り ${Math.floor(r/60)}:${String(r%60).padStart(2,'0')}`}}if($('stat').textContent!==t)$('stat').textContent=t}
+function ui(){$('plbl').textContent=playing?'停止':'再生';$('pico').setAttribute('d',playing?'M4 3h4v14H4zM12 3h4v14h-4z':'M5 3l12 7-12 7z');status()}
+let bannerSt='';
+async function serverStatus(){
+ let s;try{s=await api('/api/status')}catch(e){s={state:'down'}}
+ const el=$('banner');let h='';
+ if(s.state==='loading')h='<div>AIモデルを読み込み中です（数分かかります）。生成済みの素材はすでに再生でき、生成の依頼も受け付けます。</div>';
+ else if(s.state==='error')h=`<div class="err">AIモデルを読み込めませんでした: ${esc(s.error||'')}</div>`;
+ else if(s.state==='disabled')h='<div>モデルなしで起動しています（画面の確認用）。生成済みの素材だけ再生できます。</div>';
+ else if(s.state==='down')h='<div class="err">サーバーに接続できません。ai/server.py が動いているか確認してください。</div>';
+ if(h!==bannerSt){el.innerHTML=h;bannerSt=h}}
+
+/* ---------- 再生・タイマー・書き出し ---------- */
+async function play(){try{await ctx.resume()}catch(e){return}playing=true;B.m.gain.cancelScheduledValues(ctx.currentTime);B.m.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.4);endAt=S.timer?Date.now()+S.timer*60000:0;ui()}
+function stop(){playing=false;endAt=0;B.m.gain.cancelScheduledValues(ctx.currentTime);B.m.gain.setTargetAtTime(0,ctx.currentTime,.3);setTimeout(()=>{if(!playing)ctx.suspend()},1500);ui()}
+function tick(){if(playing&&endAt){const rem=endAt-Date.now();if(rem<=0)stop();else if(rem<30000)B.m.gain.setTargetAtTime(S.master*S.master*rem/30000,ctx.currentTime,.3)}status()}
+function wav(chs,sr){const n=chs[0].length,buf=new ArrayBuffer(44+n*4),v=new DataView(buf),w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+ w(0,'RIFF');v.setUint32(4,36+n*4,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,sr,true);v.setUint32(28,sr*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*4,true);
+ let o=44;for(let i=0;i<n;i++)for(const c of chs){const x=Math.max(-1,Math.min(1,c[i]));v.setInt16(o,x<0?x*32768:x*32767,true);o+=2}return new Blob([buf],{type:'audio/wav'})}
+async function exportMix(){
+ const ids=SCHEMA.map(l=>l.id).filter(id=>S.L[id].on&&RT[id].buf),b=$('export');
+ if(!ids.length){b.textContent='再生できる素材がありません';setTimeout(()=>b.textContent='60秒のミックスを書き出す',2500);return}
+ b.disabled=true;b.textContent='書き出し中…';
+ try{ // 2周分を描画して 2周目を使う（残響の余韻がつなぎ目にも乗り、継ぎ目なくループする）
+  const sr=44100,L=60*sr,oc=new OfflineAudioContext(2,L*2,sr),ob=bus(oc);ob.m.gain.value=1;
+  ids.forEach(id=>{const ch=chain(oc,ob.m,ob.rv);ch.set(S.L[id],false);const s=oc.createBufferSource();s.buffer=RT[id].buf;s.loop=true;s.connect(ch.inp);s.start(0)});
+  const r=await oc.startRendering(),chs=[0,1].map(c=>r.getChannelData(c).subarray(L,2*L));
+  const a=document.createElement('a'),d=new Date(),p=n=>String(n).padStart(2,'0');
+  a.href=URL.createObjectURL(wav(chs,sr));a.download=`nature_mix_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.wav`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+ catch(e){b.textContent='書き出しに失敗しました'}
+ finally{setTimeout(()=>{b.disabled=false;b.textContent='60秒のミックスを書き出す'},1500)}}
+
+/* ---------- 操作 ---------- */
+function bind(){
+ $('grid').addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
+  if(t.dataset.p&&t.dataset.l){const o=S.L[t.dataset.l];o.gen[t.dataset.p]=+t.dataset.i;S.preset='';save();syncAll();refresh(t.dataset.l);return}
+  const id=t.dataset.l;if(t.dataset.act==='gen')generate(id);
+  if(t.dataset.act==='var'){S.L[id].seed=(S.L[id].seed%100000)+1;save();refresh(id).then(()=>{if(RT[id].st==='none')generate(id)})}});
+ $('grid').addEventListener('input',e=>{const m=/^(\w+)-(on|vol|dist|width)$/.exec(e.target.id);if(!m)return;const [,id,k]=m,o=S.L[id];
+  o[k]=k==='on'?e.target.checked:parseFloat(e.target.value);if(k!=='on')$(`${id}-${k}-o`).textContent=fmtMix(k,o[k]);
+  RT[id].ch.set(o,true);S.preset='';save();paint(id);document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed','false'))});
+ $('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S=applyPreset(b.dataset.p);save();syncAll();SCHEMA.forEach(l=>refresh(l.id))});
+ $('master').addEventListener('input',e=>{S.master=parseFloat(e.target.value);$('master-o').textContent=Math.round(S.master*100)+'%';if(playing)B.m.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.1);save()});
+ $('timer').addEventListener('change',e=>{S.timer=+e.target.value;if(playing)endAt=S.timer?Date.now()+S.timer*60000:0;save();status()});
+ $('play').addEventListener('click',()=>playing?stop():play());
+ $('genall').addEventListener('click',()=>missing().forEach(generate));
+ $('export').addEventListener('click',exportMix);
+}
+
+async function boot(){
+ try{SCHEMA=(await api('/api/schema')).layers}catch(e){$('banner').innerHTML='<div class="err">サーバーに接続できません。ai/server.py を起動してから、このページを開き直してください。</div>';return}
+ S=merge(load())||null;if(!S){S=def();S=applyPreset('海辺の夜')}
+ build();bind();syncAll();ui();serverStatus();
+ await Promise.all(SCHEMA.map(l=>refresh(l.id)));
+ setInterval(poll,1000);setInterval(serverStatus,3000);setInterval(tick,250)}
+boot();
+}
+</script>
+</body>
+</html>
