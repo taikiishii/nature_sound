@@ -1,8 +1,8 @@
 # nature_sound — 自然環境音ジェネレーター
 
-波・風・雨・虫の声・焚き火・せせらぎの環境音を、パラメータから作り出す実験プロジェクトです。
+波・風・雨・鳥の声・虫の声・焚き火・せせらぎの環境音を、パラメータから作り出す実験プロジェクトです。
 
-*Parametric nature-ambience generator (waves, wind, rain, insects, campfire, stream): a zero-dependency Web Audio synthesizer, plus a local app that generates loopable stereo beds with Stable Audio 3 on CPU.*
+*Parametric nature-ambience generator (waves, wind, rain, birds, insects, campfire, stream): a zero-dependency Web Audio synthesizer, plus a local app that generates loopable stereo beds with Stable Audio 3 on CPU.*
 
 **ブラウザ版をすぐに試す: <https://taikiishii.github.io/nature_sound/>**（GitHub Pages）
 
@@ -44,8 +44,8 @@ GitHub Pages で公開しています: <https://taikiishii.github.io/nature_soun
 
 ページを開いて「再生」を押すだけです（Edge・Chrome などで確認）。手元で使う場合は、[`index.html`](index.html) をダウンロードしてブラウザで開けば同じように動きます。インストールもサーバーも要らず、ネット接続がなくても動きます（その場合はフォントだけが標準フォントに替わります）。
 
-- 6種類の音それぞれに、オン・オフ、音量、3〜4個のパラメータがあります
-- プリセット: 海辺の夜／雨の山小屋／秋の夜長／キャンプ／森のせせらぎ／嵐／ランダム
+- 7種類の音それぞれに、オン・オフ、音量、3〜4個のパラメータがあります（鳥の声は今のところブラウザ版だけ）
+- プリセット: 海辺の夜／雨の山小屋／秋の夜長／キャンプ／朝の森／森のせせらぎ／嵐／ランダム
 - おやすみタイマー（15〜90分、終了前の30秒でフェードアウト）
 - 情景の絵が設定に合わせて変化し、絵の要素をクリックするとその音をオン・オフできます
 - 設定はブラウザ（localStorage）に保存されます
@@ -59,6 +59,7 @@ GitHub Pages で公開しています: <https://taikiishii.github.io/nature_soun
 | 波 | 途切れない遠くの波の上に、岸に沿って順に砕ける波を1つずつ重ねる。泡・小石・しぶきは1粒ずつ鳴らす | 海岸（砂浜／小石の浜／岩場）、波の大きさ、周期、距離 |
 | 風 | 先に風速の変化（乱れ・突風・ゆっくりした強弱）を作り、風速に合わせて音の大きさと高さを動かす | 場所（松林／草原／家の外）、風速、突風、音の高さ |
 | 雨 | 雨粒の大きさを実際の雨の分布から選び、落ちる速さと距離から1粒ずつの音を決める。遠雷は、ギザギザの稲妻の各部分から届く衝撃音を足し合わせる | 当たる場所（葉っぱ／トタン屋根／窓ガラス／テント）、雨量、雨粒の大きさ、遠雷 |
+| 鳥の声 | 笛のような1音ごとに、高さと強さの動きを曲線で描いて歌にする。1羽ごとに声の高さや持ち歌が違い、森の響きが加わる | 種類（混合／ウグイス／カッコウ／シジュウカラ／キジバト／フクロウ）、数、距離 |
 | 虫の声 | 種ごとの音の高さ・倍音・節の形で、1匹ずつ離れた場所から鳴かせる | 種類（スズムシ／コオロギ／混合／ヒグラシ）、数、テンポ（気温） |
 | 焚き火 | 炎の揺れる速さを火の大きさから決め、「パチッ」は弱い音ほど多く強い音ほどまれに鳴らす | 場所（屋外／暖炉）、火の勢い、パチパチ、はぜる音 |
 | せせらぎ | ごく短い泡の音を毎秒2万個ほど重ねて流れを作り、近くの泡・「コポコポ」・しずくを1粒ずつ足す | 流量、泡の大きさ、近さ |
@@ -75,6 +76,12 @@ GitHub Pages で公開しています: <https://taikiishii.github.io/nature_soun
 - 波: 砕波の泡の大きさの分布は [Deane & Stokes（2002）](https://www.nature.com/articles/nature00967)、泡の音の高さはミンナルトの式。波の強弱の幅・音色・左右の動きは AI 素材の測定値に合わせて調整
 - せせらぎ: 泡の音の高さと、減衰しながら音程が少し上がる動きの式は [Moss ほか「Sounding Liquids」](https://gamma.cs.unc.edu/SoundingLiquids/soundingliquids.pdf)（K. van den Doel 2005 の値 ξ≈0.1 を引用）から。どの高さの泡も約 2.5 周期で消え、大きさの分布が裾の重い 1/x になると水らしく聞こえるという実験結果は [Geffen ほか（2011）](https://www.frontiersin.org/articles/10.3389/fnint.2011.00015/full)から。音色と左右の広がりは AI 素材の測定値に合わせて調整
 - 焚き火: 炎の揺れの速さは、直径 D の火の揺らぎの式 f≈1.5/√D（Trefethen & Panton 1990、Cetegen & Ahmed 1993。[引用元の論文](https://arxiv.org/pdf/1803.10400)で確認）。パチパチの強さの分布は、木が割れる音のべき乗則（[木材圧縮の研究](https://arxiv.org/pdf/1506.04563)）と AI 素材の測定値から
+- 鳥の声: 録音から音の高さ・強さ・間隔を測り、その数値をもとに計算で作っています（音声そのものは使っていません）
+  - ウグイス: 歌が2つの型に分かれること、前半の笛の高さは毎回変わり後半はほぼ同じこと、同じ歌を続けないことは [百瀬（1999）](https://repository.kulib.kyoto-u.ac.jp/dspace/bitstream/2433/258927/1/mfsku-bn_16_2_55.pdf)から。測定は xeno-canto の [XC286235](https://xeno-canto.org/286235)（Peter Boesman）と [XC507289](https://xeno-canto.org/507289)（Amar-Singh HSS）、どちらも北海道の録音
+  - カッコウ: 測定は Wikimedia Commons の[韓国の録音](https://commons.wikimedia.org/wiki/File:뻐꾸기.ogg)と [XC546155](https://commons.wikimedia.org/wiki/File:Cuculus_canorus_-_Common_Cuckoo_XC546155.mp3)（Benoît Van Hecke）。3音の「カッカッコウ」では音が高く、間が詰まることは [2022年の論文](https://pmc.ncbi.nlm.nih.gov/articles/PMC8799703)から
+  - シジュウカラ: 測定は Wikimedia Commons の[韓国の録音](https://commons.wikimedia.org/wiki/File:박새.ogg)。「ツピ」以外の持ち歌は、測った音を並べ替えて作ったもの
+  - キジバト: 測定は Wikimedia Commons の[キジバトの鳴き声](https://commons.wikimedia.org/wiki/File:Streptopelia_orientalis.ogg)（boppochan）
+  - フクロウ: 測定は[山階鳥類研究所の記事](https://yamashina.or.jp/blog/2013/04/sakura_fukuro/)にある我孫子市の録音。雌の低くかすれた声は記述をもとにした推定
 - 虫の声: スズムシ・エンマコオロギ・カンタン・ウマオイの音程と鳴き方は、S. Hozumi, T. Inagaki, K. Fukuda, "Acoustical Analysis and Evaluation of Psychological Effect of Cricket Songs", Trans. Mater. Res. Soc. Japan 33(2), 505–508 (2008) の表1・図1から。ヒグラシは[目黒区が公開している鳴き声](https://www.city.meguro.tokyo.jp/midori/kurashi/kankyou/semi.html)を測った音程と間隔から（音声そのものは使っていません）
 
 ---

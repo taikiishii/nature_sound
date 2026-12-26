@@ -65,6 +65,75 @@ function thunder(){
  const z=1/(2.2*Math.sqrt(mx));D.forEach(d=>{for(let i=0;i<n;i++)d[i]=.4*Math.tanh(d[i]*z)});
  return{D,n,km}}
 
+// 鳥の声: 1 節を「音のかけら」の並びで表し、波形にする。かけらは [時刻 秒, 高さ Hz, 強さ dB] の点をつないだ曲線。
+// 鳥のさえずりの多くは倍音のほとんどない笛の音なので、高さと強さの動きだけで種類の特徴が決まる。
+// かけらには声色もつけられる。h: 2 倍音から順の強さ、am: [うなる速さ Hz, 深さ]（のどを震わせる声）、n: ざらつき
+const tone=(q,v)=>Object.assign(q,v);
+function sing(sr,notes){
+ let T=0;notes.forEach(q=>T=Math.max(T,q[q.length-1][0]));const n=Math.ceil((T+.02)*sr),d=new Float32Array(n);
+ notes.forEach(q=>{const H=q.h||[.008],am=q.am,ns=q.n||0;let pa=R()*6.28,j1=0,jn=0;const a=q[0][0],b=q[q.length-1][0],i0=Math.floor(a*sr),i1=Math.min(n,Math.ceil(b*sr));let ph=R()*6.28,k=0,lf=Math.log(q[0][1]),jf=0,ja=0;
+  for(let i=i0;i<i1;i++){const t=i/sr;while(k<q.length-2&&t>=q[k+1][0])k++;const u=Math.max(0,Math.min(1,(t-q[k][0])/(q[k+1][0]-q[k][0])));
+   lf+=(Math.log(q[k][1])*(1-u)+Math.log(q[k+1][1])*u-lf)*.03; // 折れ目を 1ms ほどでなめらかにする
+   jf+=(gauss()-jf)*.004;ja+=(gauss()-ja)*.002; // 息づかいによる、わずかな高さと強さのゆらぎ
+   ph+=6.283185*Math.exp(lf)*(1+.02*jf)/sr;
+   let w=Math.sin(ph),g=1+1.5*ja;for(let m=0;m<H.length;m++)w+=H[m]*Math.sin((m+2)*ph);
+   if(am){pa+=6.283185*am[0]*(1+3*jf)/sr;g*=1+am[1]*Math.cos(pa)}if(ns){j1+=(gauss()-j1)*.04;jn+=(j1-jn)*.04;g*=Math.max(.2,1+ns*9.9*jn)}
+   d[i]+=Math.pow(10,(q[k][2]*(1-u)+q[k+1][2]*u)/20)*g*Math.min(1,(t-a)/.004,(b-t)/.006)*w}});
+ return d}
+// かけら q の時刻を t0 だけずらし、時間を s 倍、高さを f 倍、強さを a dB 足す
+const put=(q,t0,f=1,s=1,a=0)=>Object.assign(q.map(p=>[t0+p[0]*s,p[1]*f,p[2]+a]),{h:q.h,am:q.am,n:q.n});
+// 鳥ごとの歌。関数は 1 羽ぶんの個性（持ち歌・声の高さ）を決めて {next()} を返す。i は何羽目か。lv は声の大きさ、far は聞こえる距離の倍率。next() は次の節の「音のかけら」と、歌い終わりから次までの秒数を返す
+const BIRD={
+ // ウグイス: 1 羽が 2〜4 種類の持ち歌を持つ。長い笛 1 本で始まる歌（ホーホケキョ）と、低く短い笛を重ねて始まる歌があり、同じ歌は続けない。
+ // 前半の笛の高さは毎回変わり、後半の節回しは毎回ほぼ同じ（Momose 1999）
+ 'ウグイス'(){
+  const own=()=>{const f=[...Array(4)].map(()=>rr(.95,1.06)),t=rr(.92,1.1);return{f,t}}, // 1 つの歌の、その鳥なりの節回し
+   pt=(q,t0,o,i)=>put(q,t0,o.f[i],o.t);
+  const HO=[[0,1700,-9],[.018,1240,-4],[.042,1830,-4],[.078,1590,-7],[.1,1700,-15]],KE=[[.15,2380,-7],[.163,2220,0],[.195,2000,-2],[.225,1890,-6],[.25,1880,-16]],
+   KYO=[[.303,1430,-4],[.317,1560,-3],[.33,2400,-3],[.345,3850,-4],[.35,3700,-9],[.362,1850,-6],[.385,1130,-8],[.395,1090,-18]],
+   KE2=[[.15,2950,-8],[.165,2650,-2],[.185,2300,-3],[.205,2250,-12]],BE=[[.235,1900,-6],[.255,1650,-3],[.28,1960,-8]],
+   La=[[0,3000,-8],[.014,2400,-1],[.027,2150,0],[.04,2500,-2],[.056,3750,-7]],Lb=[[.115,1700,-6],[.133,1930,-1],[.15,1980,-1],[.168,1300,-4],[.19,1250,-8],[.215,1240,-20]];
+  const whistle=(f,L)=>[[0,f*1.01,-46],[.12,f*1.005,-22],[.45*L,f*.99,-13],[.82*L,f*1.025,-8],[.97*L,f,-7],[L,f*.985,-14]];
+  const high=(o,ex)=>{const f=Math.max(1150,Math.min(2150,1515+320*gauss())),L=rr(.8,1.25),t=L+rr(.015,.035);
+   return ex?[whistle(f,L),pt(HO,t,o,0),pt(KE2,t,o,1),pt(BE,t,o,2),pt(KYO,t+.02,o,3)]:[whistle(f,L),pt(HO,t,o,0),pt(KE,t,o,1),pt(KYO,t,o,3)]};
+  const low=o=>{const f=877*rr(.92,1.1),n=Math.floor(rr(4,7)),q=[];for(let i=0;i<n;i++){const a=-24+14*(i+1)/n;q.push([[i*.158,f*1.02,a-26],[i*.158+.028,f*1.012,a-3],[i*.158+.06,f,a],[i*.158+.1,f*.99,a-3],[i*.158+.122,f*.985,a-20]])}
+   const t=n*.158+.03;return[...q,pt(La,t,o,0),pt(Lb,t,o,1)]};
+  // 谷渡り（警戒の声「ケキョケキョケキョ…」）: 3 つの音の組を、間隔を少しずつ延ばしながら繰り返す
+  const trill=()=>{const q=[],n=Math.floor(rr(8,20));let t=0,P=.27;for(let i=0;i<n;i++){const a=-5-6*Math.pow(i/n,2),k=1-.03*i/n;
+    q.push([[t,2570*k,a-5],[t+.018,2650*k,a-1],[t+.05,2490*k,a-9]],[[t+.085*P/.28,2330*k,a-7],[t+.1*P/.28,2080*k,a-2],[t+.13*P/.28,1720*k,a-10]],[[t+.175*P/.28,2440*k,a-3],[t+.195*P/.28,2370*k,a],[t+.228*P/.28,2190*k,a-9]]);t+=P*rr(.97,1.03);P*=1.022}
+   return q};
+  const o=[own(),own(),own()],rep=[()=>high(o[0],false),()=>low(o[1])];if(R()<.7)rep.push(()=>high(o[2],true));let last=-1;
+  return{next(){if(R()<.035)return[trill(),rr(8,16)];let k;do{k=Math.floor(R()*rep.length)}while(k===last||(k===1&&R()<.35));last=k;return[rep[k](),rr(4,7)-2.5*Math.log(1-R())]}}},
+ // カッコウ: 短く山なりの「カッ」と、少し低く平らな「コウ」。1〜2 秒おきに 10 回から 20 回あまり続け、しばらく黙る
+ 'カッコウ'(){const f=rr(.84,1.02),h=[.014,.012],KA=tone([[0,650,-26],[.012,705,-12],[.03,765,-1],[.045,783,0],[.06,745,-5],[.075,705,-16],[.088,690,-28]],{h}),
+   KO=tone([[0,628,-24],[.02,633,-8],[.045,637,-1],[.09,642,0],[.14,650,-1],[.19,651,-2],[.215,648,-7],[.245,640,-24]],{h});
+  let n=0,P=1.5;return{lv:1,far:1.5,next(){if(n<=0){n=Math.floor(rr(9,24));P=rr(1.25,1.95)}n--;const g=f*rr(.992,1.008),q=R()<.03?[put(KA,0,g*1.2),put(KA,.17,g*1.14),put(KO,.36,g)]:[put(KA,0,g),put(KO,.275,g)]; // まれに「カッカッコウ」。最初の音が高くなる
+   return[q,n>0?P*rr(.92,1.12)-.52:rr(10,30)]}}},
+ // シジュウカラ: 「ツ」（低く、すり上がる）と「ピ」（高く、2 つの声が同時に鳴る）の組を、間をあけずに 3〜8 回くり返す。1 羽が数種類の持ち歌を持ち、同じ歌をしばらく続けてから次の歌に替える
+ 'シジュウカラ'(){
+  const TU=[[[0,2700,-26],[.03,3100,-17],[.05,3500,-7],[.07,3850,-1],[.09,4040,0],[.105,4180,-6],[.115,4500,-13],[.122,4650,-26]],[[.093,4030,-8],[.11,3870,-9],[.135,3660,-22]]],
+   PI=[[[0,7700,-26],[.01,7950,-13],[.025,7850,-12],[.045,7500,-11],[.065,7150,-12],[.085,6850,-15],[.1,6700,-24]],[[.07,6450,-20],[.095,6850,-12],[.12,6880,-14],[.15,6850,-26]],[[.045,6000,-22],[.06,5500,-11],[.075,5150,-12],[.09,5050,-15],[.11,5300,-13],[.13,5650,-24]]];
+  const both=(A,t,f,s,a)=>A.map(q=>put(q,t,f,s,a)),v=rr(.95,1.05);
+  // 持ち歌: 測った「ツピ」を元に、並び（ツピ・ツツピ・ピツ）と高さ・速さを変えて作る
+  const own=k=>{const f=v*rr(.92,1.08),s=rr(.88,1.12);return[t=>[[...both(TU,t,f,s,0),...both(PI,t+.19*s,f,s,2)],.44*s],
+   t=>[[...both(TU,t,f*1.08,s*.7,-3),...both(TU,t+.13*s,f*1.08,s*.7,-2),...both(PI,t+.27*s,f*.92,s*1.1,2)],.53*s],
+   t=>[[...both(PI,t,f*.86,s*.9,1),...both(TU,t+.17*s,f*.9,s*1.15,0)],.4*s]][k]};
+  const rep=[own(0),own(1),own(2)];let k=Math.floor(R()*3),n=Math.floor(rr(5,14));
+  return{lv:.5,far:1,next(){if(n--<=0){k=(k+1+Math.floor(R()*2))%3;n=Math.floor(rr(5,14))}let t=0;const q=[],m=Math.floor(rr(3,8));for(let i=0;i<m;i++){const[p,d]=rep[k](t);const a=i?0:-5;p.forEach(x=>q.push(a?put(x,0,1,1,a):x));t+=d*rr(.99,1.01)} // 出だしは少し弱い
+   return[q,R()<.12?rr(10,22):rr(1.8,4.5)]}}},
+ // キジバト: 少しざらついた「デ・デー」と、澄んだ低い「ポッ・ポー」を約 1.9 秒の周期でくり返し、ふいに鳴きやむ
+ 'キジバト'(){const f=rr(.93,1.07),S=rr(.95,1.08),g={n:.12,h:[.05,.03]},c={h:[.22,.1,.04]},
+   A=tone([[0,565,-20],[.03,556,-3],[.07,550,0],[.1,535,-2],[.14,492,-7],[.17,480,-20]],g),B=tone([[0,540,-22],[.035,550,-4],[.09,552,-1],[.18,546,-1.5],[.26,540,-3],[.31,534,-8],[.34,528,-24]],g),
+   C=tone([[0,370,-20],[.02,430,-7],[.045,447,-3],[.08,433,-3],[.12,432,0],[.18,431,-1],[.22,427,-7],[.25,360,-26]],c),D=tone([[0,384,-18],[.03,431,-2],[.08,428,0],[.12,410,-3],[.18,403,-4],[.24,392,-5],[.3,384,-6],[.34,376,-13],[.37,345,-28]],c);
+  let n=0;return{lv:.6,far:1.1,next(){const first=n<=0;if(first)n=Math.floor(rr(5,14));n--;const p=f*rr(.992,1.008),a=(first?-5:0)+rr(-1.2,.6),s=S*rr(.985,1.015),q=[put(A,0,p,s,a),put(B,.28*s,p,s,a),put(C,.96*s,p,s,a),put(D,1.36*s,p,s,a)];
+   if(n>0)return[q,(1.9-1.75)*s];return[R()<.5?q:q.slice(0,2),rr(9,26)]}}},
+ // フクロウ: 「ゴッホウ」と鳴き、3.6 秒ほど間をおいて「ゴロスケゴッホウ」と続ける。2 羽目は、低くかすれた声の雌
+ 'フクロウ'(i){const fem=i%2===1,f=fem?rr(.8,.87):rr(.95,1.04),v=fem?{h:[.09,.05,.03],n:.15,am:[58,.1]}:{h:[.012,.006]},T=q=>tone(q,v),
+   Q=[T([[0,400,-26],[.03,487,-7],[.06,514,-2],[.09,513,0],[.12,480,-5],[.148,425,-20]]),T([[.153,412,-20],[.185,470,-1],[.215,478,0],[.25,455,-3],[.29,437,-2],[.325,422,-6],[.36,401,-11],[.41,370,-28]])],
+   S=[T([[0,384,-24],[.03,490,-5],[.07,514,0],[.12,514,0],[.15,481,-3],[.185,420,-20]]),T([[.31,385,-28],[.34,398,-12],[.37,396,-14],[.4,390,-22]]),T([[.402,398,-20],[.43,470,-4],[.47,491,0],[.505,474,-2],[.54,440,-12],[.565,400,-26]]),T([[.65,370,-26],[.69,391,-13],[.73,394,-15],[.78,379,-28]])];
+  return{lv:.75,far:1.5,next(){const p=f*rr(.99,1.01),t=3.58*rr(.94,1.06);return[[...Q.map(q=>put(q,0,p)),...S.map(q=>put(q,t,p))],rr(12,27)]}}}
+};
+
 function create(c){
  const N={};
  const G=v=>{const g=c.createGain();g.gain.value=v;return g};
@@ -287,6 +356,21 @@ function create(c){
      const k=Math.floor(rr(1,6));for(let j=0;j<k;j++)burst(t+rr(.008,.18),'bandpass',rr(5500,11000),.45,rr(.0008,.002),g*Math.pow(rr(.08,.6),1.5),pan+rr(-.1,.1),CB)}} // 続けてはぜる小さな音
    return o},
 
+  bird(dest){const o=layer(1,dest);o.ins=[];
+   // 森の響き: 幹や葉で散った音が 0.5 秒ほど残る。高い音ほど早く消える。遠い鳥ほど響きの割合が大きい
+   const sr=c.sampleRate,L=Math.floor(sr*1.4),ib=c.createBuffer(2,L,sr);
+   for(let ch=0;ch<2;ch++){const d=ib.getChannelData(ch);let lp=0;for(let i=Math.floor(sr*.012);i<L;i++){const t=i/sr;lp+=((R()*2-1)-lp)*(.25+.55*Math.exp(-t/.15));d[i]=lp*(Math.exp(-t/.17)+.12*Math.exp(-t/.45))}}
+   const cv=c.createConvolver(),wet=G(1),near=G(1);cv.buffer=ib;chain(cv,wet,o.bus);near.connect(o.bus);
+   function mk1(kind,i){const v=BIRD[kind](i),k=v.far||1,r=(i===0?rr(1,1.5):rr(1.6,3.8))*k,lv=(v.lv||1)*k,lp=F('lowpass',Math.min(16000,15000/Math.pow(r,.6)),.5),pn=c.createStereoPanner(),dry=G(.34*lv/r),snd=G(.2*lv/k/Math.pow(r/k,.45));
+    pn.pan.value=(i%2?-1:1)*rr(.1,.8);chain(lp,dry,pn,near);chain(lp,snd,cv); // 直接届く音は距離に反比例、響きはゆるやかに小さくなる
+    return{kind,v,lp,nx:null,cur:null,stop(){if(this.cur)this.cur.gain.setTargetAtTime(0,c.currentTime,.08)}}}
+   o.set=p=>{near.gain.setTargetAtTime(Math.pow(10,-.7*(p.far||0)),c.currentTime,.15); // far: 0 近く〜1 遠く。遠いと直接の音が減り、響きの割合が増える
+    const key=p.kinds.join();if(o.key!==key){o.ins.forEach(b=>b.stop());o.ins=[];o.key=key}
+    while(o.ins.length<p.count)o.ins.push(mk1(p.kinds[o.ins.length%p.kinds.length],o.ins.length));while(o.ins.length>p.count)o.ins.pop().stop()};
+   o.tick=(t0,t1)=>{o.ins.forEach((b,i)=>{if(b.nx===null||b.nx<t0)b.nx=b.nx===null?t0+(i?rr(2,9):rr(.3,1.5)):t0+rr(.5,3);
+    if(b.nx<t1){const[q,gap]=b.v.next(),d=sing(sr,q),bf=c.createBuffer(1,d.length,sr),s=c.createBufferSource(),g=G(rr(.8,1));bf.copyToChannel(d,0);s.buffer=bf;chain(s,g,b.lp);s.start(b.nx);b.cur=g;b.nx+=d.length/sr+gap}})};
+   return o},
+
   brook(dest){const o=layer(.9,dest);
    // 構成: 無数の泡が重なった「流れ」（高さの帯ごとのループ）＋ 近くの泡（1粒ずつ）＋ 石の間の「コポコポ」（同じ場所から続けて出る泡）＋ 低い「ゴー」
    const W0=waterBands(c.sampleRate),mix=G(1),pk=F('peaking',800,1.6),sh=F('highshelf',4500),live=G(1);pk.gain.value=5;
@@ -323,6 +407,7 @@ function create(c){
 
 /* AI 版の条件（選択肢の番号）を、合成音のパラメータに置き換える。
    合成音で表せない条件は近い設定で代用し、note() がその説明を返す（表せる条件なら空文字）。 */
+const MORNING=['ウグイス','シジュウカラ','キジバト','カッコウ']; // 鳥の「混合」
 const MAP={
  waves:{type:'wave',p:g=>({size:[.15,.45,.75,1][g.size],period:[7,9,8.5,7.5][g.size],shore:['砂浜','小石の浜','岩場'][g.shore]}),
   note:()=>''},
@@ -335,6 +420,7 @@ const MAP={
   note:()=>''},
  fire:{type:'fire',p:g=>({power:[.3,.55,.85][g.size],crackle:[.25,.5,.85][g.crackle],pop:[.15,.3,.55][g.crackle],place:['屋外','暖炉'][g.place]}),
   note:()=>''},
+ birds:{type:'bird',p:g=>({kinds:[MORNING,['ウグイス'],['カッコウ'],['シジュウカラ'],['キジバト'],['フクロウ']][g.kind],count:[1,4][g.density]}),note:()=>''},
  stream:{type:'brook',p:g=>({level:g.flow,far:g.perspective===1}),
   note:()=>''}
 };
@@ -363,7 +449,8 @@ const EQ={'葉っぱ':[2.4,-7.1,-12,-5.1,0.6,1.4,0,-2.6,8.1],
 // 合成音の平均音量を AI 素材にそろえる補正。AI 素材は強さに関係なく平均 -20 dBFS にそろえてあるので、
 // 合成音も強さの選択肢ごとに測った平均音量（dBFS。calibrate.html で測定、ほかの条件は既定値）から -20 dBFS に合わせる。
 // 2つの条件で構成が大きく変わる音は、組み合わせの全部を測る: [行の条件, 列の条件, 平均音量 dBFS]
-const TABLE={stream:['flow','perspective',[[-29.6,-31.8],[-20.3,-21.6],[-16.3,-17.5],[-13,-14.3]]],
+const TABLE={birds:['kind','density',[[-20,-20]]], // 鳥は間をあけて鳴くので平均音量ではそろえず、1 節の大きさを直接決めてある
+ stream:['flow','perspective',[[-29.6,-31.8],[-20.3,-21.6],[-16.3,-17.5],[-13,-14.3]]],
  rain:['surface','amount',[[-29.2,-20.3,-16.8,-12.1],[-34.2,-26.7,-24.9,-21.5],[-25.5,-16.9,-15.4,-12.2],[-28.4,-19.2,-14.8,-13.2]]],
  wind:['place','strength',[[-29.6,-21,-16.7,-13.7],[-18.9,-16.7,-14.5,-12.9],[-17.5,-14.7,-12.8,-11]]],
  waves:['shore','size',[[-30,-24.6,-20.1,-18.5],[-30.2,-26.4,-20.5,-18.2],[-30.7,-23.2,-21.5,-18.5]]],
@@ -400,5 +487,5 @@ function render(oc,id,g,T,dest=oc.destination){
  for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{step5(t);oc.resume()});
  return oc.startRendering()}
 
-return{create,render,pump,ticker,limit,level,MAP,TABLE,trim};
+return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,trim};
 })();
