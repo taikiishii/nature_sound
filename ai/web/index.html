@@ -50,7 +50,7 @@ input[type=range]{width:100%;height:30px;accent-color:var(--ac);margin:0;cursor:
 .at{display:flex;align-items:center;gap:10px}.at>span{font-size:15px;color:var(--mu)}
 .at button{min-width:46px;min-height:44px;font-size:16px}
 .at button[aria-pressed=true]{background:var(--ac2);border-color:var(--ac2);color:#241500;font-weight:700}
-#at-note{flex:1 1 280px;margin:0;font-size:14px;color:var(--ac2)}
+#at-note,#sp-note,#sp-warn{flex:1 1 280px;margin:0;font-size:14px;color:var(--ac2)}#sp-note,#sp-warn{flex-basis:100%}input[type=range]:disabled{opacity:.35;cursor:default}
 .note{margin:0;font-size:13px;color:var(--ac2)}
 .src{margin-bottom:2px}
 .st{margin-top:6px;border-top:1px solid var(--ln);padding-top:10px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
@@ -91,7 +91,10 @@ footer p{margin:0 0 6px;max-width:80ch}
 <div class="wrap bar">
   <div class="at"><span id="l-season">季節</span><div class="seg" role="group" aria-labelledby="l-season" id="season"></div></div>
   <div class="at"><span id="l-time">時間帯</span><div class="seg" role="group" aria-labelledby="l-time" id="time"></div></div>
+  <div class="at"><span id="l-space">聞こえ方</span><div class="seg" role="group" aria-labelledby="l-space" id="space"><button type="button" data-v="">ステレオ</button><button type="button" data-v="1">ヘッドホン立体</button></div></div>
   <p id="at-note" aria-live="polite"></p>
+  <p id="sp-note" aria-live="polite" hidden>イヤホン・ヘッドホン用です。立体になるのは音源が「合成音」の音だけで、AI生成の素材はステレオのまま鳴ります。</p>
+  <p id="sp-warn" role="status" hidden>立体音響の準備ができないため、ステレオで鳴らしています。ブラウザをいったん終了して、開き直してみてください。</p>
   <div class="chips" id="chips" role="group" aria-label="プリセット"></div>
   <div class="mst">
     <div class="row"><label for="master">全体の音量</label><input type="range" id="master" min="0" max="1" step="0.01"><output id="master-o"></output></div>
@@ -144,9 +147,9 @@ let SCHEMA=[],S=null,playing=false,endAt=0,iv=null;
 const RT={}; // 音の種類ごとの実行時状態
 
 /* ---------- 状態 ---------- */
-function def(){const L={};SCHEMA.forEach(l=>{const g={};l.gen.forEach(p=>g[p.id]=p.default);L[l.id]={on:false,vol:.7,dist:.3,width:1,gen:g,src:'ai'}});return{master:.8,timer:0,preset:'',season:null,time:null,L}}
+function def(){const L={};SCHEMA.forEach(l=>{const g={};l.gen.forEach(p=>g[p.id]=p.default);L[l.id]={on:false,vol:.7,dist:.3,width:1,gen:g,src:'ai'}});return{master:.8,timer:0,preset:'',season:null,time:null,space:false,L}}
 function merge(d){const s=def();if(!d||typeof d!=='object')return null;
- ['master','timer'].forEach(k=>{if(typeof d[k]==='number')s[k]=d[k]});if(typeof d.preset==='string')s.preset=d.preset;
+ ['master','timer'].forEach(k=>{if(typeof d[k]==='number')s[k]=d[k]});if(typeof d.preset==='string')s.preset=d.preset;if(typeof d.space==='boolean')s.space=d.space;
  if(SEASONS.includes(d.season)&&TIMES.includes(d.time)){s.season=d.season;s.time=d.time}else if(PRESETS[s.preset])[s.season,s.time]=PRESETS[s.preset].at; // 季節のない旧版の設定
  SCHEMA.forEach(l=>{const x=d.L&&d.L[l.id],o=s.L[l.id];if(!x)return;if(typeof x.on==='boolean')o.on=x.on;
   ['vol','dist','width'].forEach(k=>{if(typeof x[k]==='number')o[k]=x[k]});if(x.src==='ai'||x.src==='dsp')o.src=x.src;
@@ -154,7 +157,7 @@ function merge(d){const s=def();if(!d||typeof d!=='object')return null;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
 function applyPreset(k){const s=def(),P=PRESETS[k];SCHEMA.forEach(l=>{const o=s.L[l.id],p=P[l.id];if(p){Object.assign(o,p,{gen:Object.assign(o.gen,p.gen)})}if(S)o.src=S.L[l.id].src}); // 音源（AI/合成音）の選択はプリセットで変えない
- s.master=S?S.master:.8;s.timer=S?S.timer:0;s.preset=k;[s.season,s.time]=P.at;return s}
+ s.master=S?S.master:.8;s.timer=S?S.timer:0;s.space=S?S.space:false;s.preset=k;[s.season,s.time]=P.at;return s}
 // 季節・時間帯を選ぶ。鳥と虫を、その時に鳴く種類に切り替える（いなければオフ）。もう一方が未選択なら、いまの日時から決める
 function setAt(k,v){const d=new Date(),m=d.getMonth(),h=d.getHours();
  S.season=S.season||SEASONS[Math.floor(((m+10)%12)/3)];S.time=S.time||(h<4||h>=19?'夜':h<10?'朝':h<16?'昼':'夕');S[k]=v;S.preset='';
@@ -194,10 +197,14 @@ function startSrc(id,buf){ // 新しい素材にクロスフェードで切り�
 // 音の種類ごとに AI 素材（aiG）と合成音（dspG）のどちらかを鳴らし、同じ音量・距離・広がりの処理（ch）に通す
 let DSP=null;
 const dspP=id=>NatureDSP.MAP[id].p(S.L[id].gen);
+const is3d=id=>S.space&&S.L[id].src==='dsp'; // 立体で鳴らすのは合成音だけ（AI 素材は方向の情報を持たない）
+const mixP=id=>is3d(id)?{...S.L[id],width:1}:S.L[id]; // 「広がり」は左右を混ぜる処理で、立体の方向を崩すので使わない
 function dspEngine(id){ // 初めて合成音を選んだときに作る（雨などは粒の音の準備に少し時間がかかる）
  const r=RT[id];if(r.dsp)return r.dsp;
- if(!DSP)DSP=NatureDSP.create(ctx);
- r.dsp=DSP.make(NatureDSP.MAP[id].type,r.dspG);if(r.dsp.set)r.dsp.set(dspP(id));return r.dsp}
+ if(!DSP){DSP=NatureDSP.create(ctx);checkEars()}
+ r.dsp=DSP.make(NatureDSP.MAP[id].type,r.dspG);r.dsp.space(S.space);if(r.dsp.set)r.dsp.set(dspP(id));return r.dsp}
+// 立体の準備が 5 秒たってもできなければ知らせる
+function checkEars(){$('sp-warn').hidden=true;if(!S.space||!DSP)return;let ok=false;DSP.ears().then(()=>{ok=true;$('sp-warn').hidden=true});setTimeout(()=>{$('sp-warn').hidden=ok||!S.space},5000)}
 function setSource(id){ // 0.5秒ほどで切り替える
  const r=RT[id],dsp=S.L[id].src==='dsp',t=ctx.currentTime;
  if(dsp)dspEngine(id);
@@ -261,8 +268,9 @@ function syncAll(){
  SCHEMA.forEach(l=>{const o=S.L[l.id];$(l.id+'-on').checked=o.on;MIX.forEach(m=>{$(`${l.id}-${m.id}`).value=o[m.id];$(`${l.id}-${m.id}-o`).textContent=fmtMix(m.id,o[m.id])});
   document.querySelectorAll(`#c-${l.id} .seg button[data-p]`).forEach(b=>b.setAttribute('aria-checked',String(o.gen[b.dataset.p]===+b.dataset.i)));
   document.querySelectorAll(`#c-${l.id} .seg button[data-src]`).forEach(b=>b.setAttribute('aria-checked',String(o.src===b.dataset.src)));
-  const r=RT[l.id];if(r.dsp&&r.dsp.set)r.dsp.set(dspP(l.id));setSource(l.id);
-  r.ch.set(o,true);paint(l.id)});
+  const r=RT[l.id];if(r.dsp){r.dsp.space(S.space);if(r.dsp.set)r.dsp.set(dspP(l.id))}setSource(l.id);
+  r.ch.set(mixP(l.id),true);$(l.id+'-width').disabled=is3d(l.id);paint(l.id)});
+ [...$('space').children].forEach(b=>b.setAttribute('aria-pressed',String(!!b.dataset.v===S.space)));$('sp-note').hidden=!S.space;
  ['season','time'].forEach(k=>[...$(k).children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===S[k]))));
  if(S.season){const[b,g]=LIFE[S.season][S.time];$('at-note').textContent=`${S.season}の${S.time==='夕'?'夕方':S.time}に合う種類 — 鳥: ${b||'なし'}、虫: ${g||'なし'}`}else $('at-note').textContent='季節か時間帯を選ぶと、その時に鳴く鳥と虫に切り替わります';
  $('master').value=S.master;$('master-o').textContent=Math.round(S.master*100)+'%';$('timer').value=String(S.timer);
@@ -280,7 +288,7 @@ function paint(id){
  else if(r.st==='loading')t='<b>読み込み中…</b>';
  else if(r.st==='error'){t=`<b>エラー</b> ${esc(r.err)}`;showGen=true}
  else{t=`この設定の素材はまだありません${old}`;showGen=true}
- const nt=$('nt-'+id),dsp=o.src==='dsp',note=dsp?NatureDSP.MAP[id].note(o.gen):'';nt.hidden=!note;nt.textContent=note?'合成音: '+note:'';
+ const nt=$('nt-'+id),dsp=o.src==='dsp',note=dsp?NatureDSP.MAP[id].note(o.gen):'',at=is3d(id)?NatureDSP.where(NatureDSP.MAP[id].type,dspP(id)):'';nt.hidden=!note&&!at;nt.textContent=[note&&'合成音: '+note,at&&'位置: '+at].filter(Boolean).join(' ／ ');
  if(dsp)t='<b class="ok">合成音で鳴らしています</b><br>AI素材: '+t.replace(/<b class="ok">(.*?)<\/b>/,'$1');
  m.innerHTML=t;gb.hidden=!showGen;$('redo-'+id).hidden=!(r.st==='ready'&&!busy);
  pg.hidden=prog===null;if(prog!==null)pg.firstElementChild.style.width=(prog*100).toFixed(1)+'%';
@@ -306,8 +314,9 @@ function tick(){if(playing&&endAt){const rem=endAt-Date.now();if(rem<=0)stop();e
 function wav(chs,sr){const n=chs[0].length,buf=new ArrayBuffer(44+n*4),v=new DataView(buf),w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
  w(0,'RIFF');v.setUint32(4,36+n*4,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,sr,true);v.setUint32(28,sr*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*4,true);
  let o=44;for(let i=0;i<n;i++)for(const c of chs){const x=Math.max(-1,Math.min(1,c[i]));v.setInt16(o,x<0?x*32768:x*32767,true);o+=2}return new Blob([buf],{type:'audio/wav'})}
-async function dspStem(id,sr){ // 合成音を 66秒描画し、最初の 2秒（立ち上がり）を除いて末尾 4秒を先頭に重ね、60秒のループにする
- const L=60*sr,F=4*sr,W=2*sr,oc=new OfflineAudioContext(2,W+L+F,sr),r=await NatureDSP.render(oc,id,S.L[id].gen,(W+L+F)/sr),out=new AudioBuffer({numberOfChannels:2,length:L,sampleRate:sr});
+async function dspStem(id){ // 合成音を 66秒描画し、最初の 2秒（立ち上がり）を除いて末尾 4秒を先頭に重ね、60秒のループにする
+ const sr=S.space?ctx.sampleRate:44100; // 立体は、再生で動くと分かっている周波数で計算する
+ const L=60*sr,F=4*sr,W=2*sr,oc=new OfflineAudioContext(2,W+L+F,sr),r=await NatureDSP.render(oc,id,S.L[id].gen,(W+L+F)/sr,oc.destination,S.space),out=new AudioBuffer({numberOfChannels:2,length:L,sampleRate:sr});
  for(let c=0;c<2;c++){const x=r.getChannelData(c).subarray(W),y=out.getChannelData(c);y.set(x.subarray(0,L));
   for(let i=0;i<F;i++){const k=i/F*Math.PI/2;y[i]=x[i]*Math.sin(k)+x[L+i]*Math.cos(k)}}
  return out}
@@ -317,10 +326,11 @@ async function exportMix(){
  b.disabled=true;b.textContent='書き出し中…';
  try{
   const sr=44100,L=60*sr,bufs={};
-  for(const id of ids)bufs[id]=S.L[id].src==='dsp'?await dspStem(id,sr):RT[id].buf;
+  if(ids.some(is3d))await Promise.race([DSP.ears(),new Promise((_,no)=>setTimeout(()=>no(new Error('立体音響の準備ができません')),6000))]);
+  for(const id of ids)bufs[id]=S.L[id].src==='dsp'?await dspStem(id):RT[id].buf;
   // 2周分を描画して 2周目を使う（残響の余韻がつなぎ目にも乗り、継ぎ目なくループする）
   const oc=new OfflineAudioContext(2,L*2,sr),ob=bus(oc);ob.m.gain.value=1;
-  ids.forEach(id=>{const ch=chain(oc,ob.m,ob.rv);ch.set(S.L[id],false);const s=oc.createBufferSource();s.buffer=bufs[id];s.loop=true;s.connect(ch.inp);s.start(0)});
+  ids.forEach(id=>{const ch=chain(oc,ob.m,ob.rv);ch.set(mixP(id),false);const s=oc.createBufferSource();s.buffer=bufs[id];s.loop=true;s.connect(ch.inp);s.start(0)});
   const r=await oc.startRendering(),chs=[0,1].map(c=>r.getChannelData(c).subarray(L,2*L));
   const a=document.createElement('a'),d=new Date(),p=n=>String(n).padStart(2,'0');
   a.href=URL.createObjectURL(wav(chs,sr));a.download=`nature_mix_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.wav`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
@@ -337,9 +347,10 @@ function bind(){
    if(confirm(`${name}「${cond(id,S.L[id])}」の素材を作り直しますか？\n\n新しい素材ができたら、今の素材と置き換えます（今の素材は残りません）。`))generate(id,true)}});
  $('grid').addEventListener('input',e=>{const m=/^(\w+)-(on|vol|dist|width)$/.exec(e.target.id);if(!m)return;const [,id,k]=m,o=S.L[id];
   o[k]=k==='on'?e.target.checked:parseFloat(e.target.value);if(k!=='on')$(`${id}-${k}-o`).textContent=fmtMix(k,o[k]);
-  RT[id].ch.set(o,true);S.preset='';save();paint(id);document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed','false'))});
+  RT[id].ch.set(mixP(id),true);S.preset='';save();paint(id);document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed','false'))});
  $('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S=applyPreset(b.dataset.p);save();syncAll();SCHEMA.forEach(l=>refresh(l.id))});
  ['season','time'].forEach(k=>$(k).addEventListener('click',e=>{const b=e.target.closest('button');if(b)setAt(k,b.dataset.v)}));
+ $('space').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.space=!!b.dataset.v;save();syncAll();checkEars()});
  $('master').addEventListener('input',e=>{S.master=parseFloat(e.target.value);$('master-o').textContent=Math.round(S.master*100)+'%';if(playing)B.m.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.1);save()});
  $('timer').addEventListener('change',e=>{S.timer=+e.target.value;if(playing)endAt=S.timer?Date.now()+S.timer*60000:0;save();status()});
  $('play').addEventListener('click',()=>playing?stop():play());

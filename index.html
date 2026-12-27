@@ -191,6 +191,7 @@ footer p{margin:0 0 6px;max-width:75ch}
   <div class="seg"><span id="l-season">季節</span><div role="group" aria-labelledby="l-season" id="season"></div></div>
   <div class="seg"><span id="l-time">時間帯</span><div role="group" aria-labelledby="l-time" id="time"></div></div>
   <div class="seg"><span id="l-space">聞こえ方</span><div role="group" aria-labelledby="l-space" id="space"><button type="button" data-v="">ステレオ</button><button type="button" data-v="1">ヘッドホン立体</button></div></div>
+  <p class="who" id="sp-warn" role="status" hidden>立体音響の準備ができないため、ステレオで鳴らしています。ブラウザをいったん終了して、開き直してみてください。</p>
   <div class="chips" id="chips" role="group" aria-label="プリセット"></div>
   <div class="mst">
     <div class="row"><label for="master">全体の音量</label><input type="range" id="master" min="0" max="1" step="0.01"><output id="master-o"></output></div>
@@ -398,7 +399,7 @@ function create(c){
  // 鳴り続ける音: ステレオの経路 flat と立体の経路 deep を、初めて使うときに作り、切り替えではなめらかに入れ替える。
  // end は鳴り終わる時刻。need は先に計算しておく雑音 [種類, 方向] で、できるまではステレオのまま鳴らす
  function both(next,flat,deep,{end=Infinity,need}={}){const s=next.stage,q={end,f:null,d:null,ok:!need};
-  q.go=(on,at)=>{if(on&&!q.ok){if(!q.f)q.go(false,true);Promise.all(need.map(a=>field(...a))).then(()=>{q.ok=true;if(s.on)q.go(true)});return}
+  q.go=(on,at)=>{if(on&&!q.ok){if(!q.f)q.go(false,true);q.wait=Promise.all(need.map(a=>field(...a))).then(()=>{q.ok=true;if(s.on)q.go(true)});return}
    if(on&&!q.d)q.d=deep(s);if(!on&&!q.f)q.f=flat();
    [[q.f,on?0:1],[q.d,on?1:0]].forEach(([a,x])=>a&&a.forEach(g=>{if(at)g.gain.value=x;else g.gain.setTargetAtTime(x,c.currentTime,.05)}))};
   s.seats=s.seats.filter(x=>x.end>c.currentTime);s.seats.push(q);q.go(s.on,true);return q}
@@ -676,8 +677,15 @@ function create(c){
        q.f*=Math.pow(2,rr(-.07,.09));q.next+=q.gap*rr(.55,1.6)}})};
    return o}
  };
- // space(on): 立体とステレオを切り替える（はじめはステレオ）
- return{make:(type,dest)=>{const o=MAKE[type](dest);o.on=false;o.space=on=>{if(o.on===!!on)return;o.on=!!on;o.stages.forEach(s=>{s.on=o.on;s.seats=s.seats.filter(q=>q.end>c.currentTime);s.seats.forEach(q=>q.go(o.on))});if(o.turn)o.turn(o.on)};return o}};
+ // ears(): ブラウザの立体の計算が動くと確かめられたら終わる Promise。ブラウザが内蔵の立体音響データの読み込みにまれに失敗し
+ // （読み込みの瞬間に PC の負荷が高いとき）、そうなると立体の音が無音のままになるので、ごく短い音で確かめてから切り替える
+ let earsP=null,keep=null;const ears=()=>earsP=earsP||(()=>{keep=ear(c,[0,0],G(0)); // 読み込んだデータが捨てられないよう、1 つ持っておく
+  const oc=new OfflineAudioContext(2,256,c.sampleRate),x=oc.createBufferSource();x.buffer=N.white.b;x.connect(ear(oc,[0,0],oc.destination));x.start();return oc.startRendering()})();
+ // space(on): 立体とステレオを切り替える（はじめはステレオ）。立体は ears() を待つので、それまではステレオのまま鳴る。ready(): 立体の準備ができたら終わる Promise
+ return{ears,make:(type,dest)=>{const o=MAKE[type](dest),set=o.set;let want=false,p0=null;o.on=false;if(set)o.set=p=>{p0=p;set(p)};
+  const turn=on=>{if(o.on===on)return;o.on=on;o.stages.forEach(s=>{s.on=on;s.seats=s.seats.filter(q=>q.end>c.currentTime);s.seats.forEach(q=>q.go(on))});if(o.turn)o.turn(on);if(p0)set(p0)};
+  o.space=on=>{want=!!on;if(!want)turn(false);else if(!o.on)ears().then(()=>{if(want)turn(true)})};
+  o.ready=()=>ears().then(()=>Promise.all(o.stages.flatMap(s=>s.seats.map(q=>q.wait))));return o}};
 }
 
 /* AI 版の条件（選択肢の番号）を、合成音のパラメータに置き換える。
@@ -766,15 +774,23 @@ function ticker(fn,ms){let id=0,w=null,url='';
 
 // OfflineAudioContext で T 秒を描画する。全部の発音を先に予約すると部品が数万個になって極端に遅いので、
 // 0.25 秒ごとに描画を止め、次の 0.25 秒ぶんだけ予約する
-function render(oc,id,g,T,dest=oc.destination){
+async function render(oc,id,g,T,dest=oc.destination,space=false){
  const m=MAP[id],p=m.p(g),tg=oc.createGain(),step=.25;tg.gain.value=trim(id,g);const lm=limit(oc),pg=oc.createGain();pg.gain.value=post(id,g);tg.connect(lm.in);lm.out.connect(pg);pg.connect(dest);
- const e=create(oc).make(m.type,tg);if(e.set)e.set(p);
+ const e=create(oc).make(m.type,tg);if(space){e.space(true);await e.ready()}if(e.set)e.set(p);
  const step5=t=>{for(let i=0;i<5;i++)e.tick(t+i*.05,t+(i+1)*.05,p)}; // 画面での再生と同じ 0.05 秒刻みで呼ぶ（風や火の揺れの速さが刻みに依存するため）
  step5(0);
  for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{step5(t);oc.resume()});
  return oc.startRendering()}
 
-return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,SEAT,LIFE,trim,post};
+// 立体のときの、それぞれの音の位置の説明。type は音源の種類、p は音源のパラメータ（MAP の p と同じ形）
+const WHERE={wave:()=>'正面に、左から右まで広がる',wind:p=>'まわり全体'+(p.place==='家の外'?'（すき間風の笛は右前と左後ろ）':''),
+ rain:p=>({'葉っぱ':'まわり全体','トタン屋根':'雨粒は頭の上','窓ガラス':'雨粒は正面の窓','テント':'雨粒は斜め上'})[p.surface]+(p.thunder?'、雷は毎回ちがう方向':''),
+ bird:p=>p.kinds.length?SEAT.slice(0,p.count).map((x,i)=>`${x[1]} ${p.kinds[i%p.kinds.length]}`).join('、'):'',
+ bug:p=>{const k=p.cast||[p.kind],n=k.filter(x=>/ゼミ|ヒグラシ/.test(x)).length;return k.length?'まわりの'+(n?n<k.length?'草むらと木の上':'木の上':'草むら'):''},
+ fire:()=>'正面の足元',brook:()=>'目の前を左右に流れる'};
+const where=(type,p)=>WHERE[type](p);
+
+return{create,render,where,pump,ticker,limit,level,MAP,TABLE,MORNING,SEAT,LIFE,trim,post};
 })();
 </script>
 <script>
@@ -820,12 +836,6 @@ const LAYERS=[
 ];
 const SEASONS=['春','夏','秋','冬'],TIMES=['朝','昼','夕','夜'];
 // at: 季節と時間帯
-// 「ヘッドホン立体」のときの、それぞれの音の位置（dsp.js の配置の説明）
-const AT={wave:()=>'正面に、左から右まで広がる',wind:o=>'まわり全体'+(o.place==='家の外'?'（すき間風の笛は右前と左後ろ）':''),
- rain:o=>({'葉っぱ':'まわり全体','トタン屋根':'雨粒は頭の上','窓ガラス':'雨粒は正面の窓','テント':'雨粒は斜め上'})[o.surface]+(o.thunder==='あり'?'、雷は毎回ちがう方向':''),
- bird:o=>{const k=birds();return k.length?NatureDSP.SEAT.slice(0,o.count).map((x,i)=>`${x[1]} ${k[i%k.length]}`).join('、'):''},
- bug:o=>{const k=o.kind==='おまかせ'?cast('bug'):[o.kind],tree=k.filter(x=>/ゼミ|ヒグラシ/.test(x)).length;return k.length?'まわりの'+(tree?tree<k.length?'草むらと木の上':'木の上':'草むら'):''},
- fire:()=>'正面の足元',brook:()=>'目の前を左右に流れる'};
 const PRESETS={
  '海辺の夜':{at:['秋','夜'],wave:{on:true,vol:.75,shore:'砂浜',size:.55,period:9,dist:.35},wind:{on:true,vol:.35,place:'草原',speed:.25,gust:.35,tone:.5},bug:{on:true,vol:.5,count:6,tempo:1}},
  '雨の山小屋':{at:['秋','夜'],rain:{on:true,vol:.75,amount:.65,drop:.5,surface:'トタン屋根'},fire:{on:true,vol:.65,place:'暖炉',power:.5,crackle:.45,pop:.3},wind:{on:true,vol:.4,place:'家の外',speed:.4,gust:.5,tone:.5}},
@@ -880,7 +890,9 @@ function initAudio(){
  const lim=ctx.createDynamicsCompressor();lim.threshold.value=-6;lim.knee.value=6;lim.ratio.value=12;lim.attack.value=.003;lim.release.value=.25;
  const end=NatureDSP.limit(ctx);master=ctx.createGain();master.gain.value=0;master.connect(lim);lim.connect(end.in);end.out.connect(ctx.destination);
  rev=ctx.createConvolver();rev.buffer=ir(2.6);const rg=ctx.createGain();rg.gain.value=.5;rev.connect(rg);rg.connect(master);
- DSP=NatureDSP.create(ctx);LAYERS.forEach(l=>apply(l.id))}
+ DSP=NatureDSP.create(ctx);LAYERS.forEach(l=>apply(l.id));checkEars()}
+// 立体の準備が 5 秒たってもできなければ知らせる
+function checkEars(){$('sp-warn').hidden=true;if(!S.space||!DSP)return;let ok=false;DSP.ears().then(()=>{ok=true;$('sp-warn').hidden=true});setTimeout(()=>{$('sp-warn').hidden=ok||!S.space},5000)}
 // 音源 → 平均音量の補正 → 音割れ防止 → 距離 → 音量 → 全体・残響
 function engine(id){const g=()=>ctx.createGain(),fit=g(),lm=NatureDSP.limit(ctx),air=ctx.createBiquadFilter(),out=g(),wet=g();
  air.type='lowpass';air.Q.value=.5;air.frequency.value=18000;out.gain.value=0;
@@ -943,7 +955,7 @@ function paint(){
  ['season','time'].forEach(k=>[...$(k).children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===S[k]))));
  ['bird','bug'].forEach(id=>{const o=L[id],w=$(id+'-who'),c=[...new Set(cast(id).slice(0,o.count))];w.hidden=o.kind!=='おまかせ';w.textContent=c.length?'鳴くもの: '+c.join('、'):`${S.season}の${S.time==='夕'?'夕方':S.time}に鳴く${id==='bird'?'鳥':'虫'}はいません（音は鳴りません）`});
  [...$('space').children].forEach(b=>b.setAttribute('aria-pressed',String(!!b.dataset.v===S.space)));
- LAYERS.forEach(l=>{const w=$(l.id+'-at'),t=S.space?AT[l.id](L[l.id]):'';w.hidden=!t;w.textContent='位置: '+t});
+ LAYERS.forEach(l=>{const w=$(l.id+'-at'),t=S.space?NatureDSP.where(l.id,MAP[l.id](L[l.id]).p):'';w.hidden=!t;w.textContent='位置: '+t});
  sv.style.setProperty('--rain',L.rain.on?(.25+.75*L.rain.amount).toFixed(2):'0');
  sv.style.setProperty('--wind',L.wind.on?(.15+.85*L.wind.speed).toFixed(2):'0');
  sv.style.setProperty('--period',String(L.wave.period));sv.style.setProperty('--flow',String(L.brook.flow));
@@ -972,7 +984,7 @@ function bind(){
   paint();changed(id)});
  $('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setPreset(b.dataset.p)});
  ['season','time'].forEach(k=>$(k).addEventListener('click',e=>{const b=e.target.closest('button');if(b)setAt(k,b.dataset.v)}));
- $('space').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.space=!!b.dataset.v;paint();changed()}); // 聞く環境の設定なので、プリセットを選んでも変えない
+ $('space').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.space=!!b.dataset.v;paint();changed();checkEars()}); // 聞く環境の設定なので、プリセットを選んでも変えない
  $('master').addEventListener('input',e=>{S.master=parseFloat(e.target.value);$('master-o').textContent=fmt(null,S.master);if(ctx&&playing)master.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.1);save()});
  $('timer').addEventListener('change',e=>{S.timer=+e.target.value;if(playing){endAt=S.timer?Date.now()+S.timer*60000:0;master.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.3)}status();save()});
  $('play').addEventListener('click',()=>playing?stop():play());

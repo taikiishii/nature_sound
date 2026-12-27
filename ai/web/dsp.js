@@ -190,7 +190,7 @@ function create(c){
  // 鳴り続ける音: ステレオの経路 flat と立体の経路 deep を、初めて使うときに作り、切り替えではなめらかに入れ替える。
  // end は鳴り終わる時刻。need は先に計算しておく雑音 [種類, 方向] で、できるまではステレオのまま鳴らす
  function both(next,flat,deep,{end=Infinity,need}={}){const s=next.stage,q={end,f:null,d:null,ok:!need};
-  q.go=(on,at)=>{if(on&&!q.ok){if(!q.f)q.go(false,true);Promise.all(need.map(a=>field(...a))).then(()=>{q.ok=true;if(s.on)q.go(true)});return}
+  q.go=(on,at)=>{if(on&&!q.ok){if(!q.f)q.go(false,true);q.wait=Promise.all(need.map(a=>field(...a))).then(()=>{q.ok=true;if(s.on)q.go(true)});return}
    if(on&&!q.d)q.d=deep(s);if(!on&&!q.f)q.f=flat();
    [[q.f,on?0:1],[q.d,on?1:0]].forEach(([a,x])=>a&&a.forEach(g=>{if(at)g.gain.value=x;else g.gain.setTargetAtTime(x,c.currentTime,.05)}))};
   s.seats=s.seats.filter(x=>x.end>c.currentTime);s.seats.push(q);q.go(s.on,true);return q}
@@ -468,8 +468,15 @@ function create(c){
        q.f*=Math.pow(2,rr(-.07,.09));q.next+=q.gap*rr(.55,1.6)}})};
    return o}
  };
- // space(on): 立体とステレオを切り替える（はじめはステレオ）
- return{make:(type,dest)=>{const o=MAKE[type](dest);o.on=false;o.space=on=>{if(o.on===!!on)return;o.on=!!on;o.stages.forEach(s=>{s.on=o.on;s.seats=s.seats.filter(q=>q.end>c.currentTime);s.seats.forEach(q=>q.go(o.on))});if(o.turn)o.turn(o.on)};return o}};
+ // ears(): ブラウザの立体の計算が動くと確かめられたら終わる Promise。ブラウザが内蔵の立体音響データの読み込みにまれに失敗し
+ // （読み込みの瞬間に PC の負荷が高いとき）、そうなると立体の音が無音のままになるので、ごく短い音で確かめてから切り替える
+ let earsP=null,keep=null;const ears=()=>earsP=earsP||(()=>{keep=ear(c,[0,0],G(0)); // 読み込んだデータが捨てられないよう、1 つ持っておく
+  const oc=new OfflineAudioContext(2,256,c.sampleRate),x=oc.createBufferSource();x.buffer=N.white.b;x.connect(ear(oc,[0,0],oc.destination));x.start();return oc.startRendering()})();
+ // space(on): 立体とステレオを切り替える（はじめはステレオ）。立体は ears() を待つので、それまではステレオのまま鳴る。ready(): 立体の準備ができたら終わる Promise
+ return{ears,make:(type,dest)=>{const o=MAKE[type](dest),set=o.set;let want=false,p0=null;o.on=false;if(set)o.set=p=>{p0=p;set(p)};
+  const turn=on=>{if(o.on===on)return;o.on=on;o.stages.forEach(s=>{s.on=on;s.seats=s.seats.filter(q=>q.end>c.currentTime);s.seats.forEach(q=>q.go(on))});if(o.turn)o.turn(on);if(p0)set(p0)};
+  o.space=on=>{want=!!on;if(!want)turn(false);else if(!o.on)ears().then(()=>{if(want)turn(true)})};
+  o.ready=()=>ears().then(()=>Promise.all(o.stages.flatMap(s=>s.seats.map(q=>q.wait))));return o}};
 }
 
 /* AI 版の条件（選択肢の番号）を、合成音のパラメータに置き換える。
@@ -558,13 +565,21 @@ function ticker(fn,ms){let id=0,w=null,url='';
 
 // OfflineAudioContext で T 秒を描画する。全部の発音を先に予約すると部品が数万個になって極端に遅いので、
 // 0.25 秒ごとに描画を止め、次の 0.25 秒ぶんだけ予約する
-function render(oc,id,g,T,dest=oc.destination){
+async function render(oc,id,g,T,dest=oc.destination,space=false){
  const m=MAP[id],p=m.p(g),tg=oc.createGain(),step=.25;tg.gain.value=trim(id,g);const lm=limit(oc),pg=oc.createGain();pg.gain.value=post(id,g);tg.connect(lm.in);lm.out.connect(pg);pg.connect(dest);
- const e=create(oc).make(m.type,tg);if(e.set)e.set(p);
+ const e=create(oc).make(m.type,tg);if(space){e.space(true);await e.ready()}if(e.set)e.set(p);
  const step5=t=>{for(let i=0;i<5;i++)e.tick(t+i*.05,t+(i+1)*.05,p)}; // 画面での再生と同じ 0.05 秒刻みで呼ぶ（風や火の揺れの速さが刻みに依存するため）
  step5(0);
  for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{step5(t);oc.resume()});
  return oc.startRendering()}
 
-return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,SEAT,LIFE,trim,post};
+// 立体のときの、それぞれの音の位置の説明。type は音源の種類、p は音源のパラメータ（MAP の p と同じ形）
+const WHERE={wave:()=>'正面に、左から右まで広がる',wind:p=>'まわり全体'+(p.place==='家の外'?'（すき間風の笛は右前と左後ろ）':''),
+ rain:p=>({'葉っぱ':'まわり全体','トタン屋根':'雨粒は頭の上','窓ガラス':'雨粒は正面の窓','テント':'雨粒は斜め上'})[p.surface]+(p.thunder?'、雷は毎回ちがう方向':''),
+ bird:p=>p.kinds.length?SEAT.slice(0,p.count).map((x,i)=>`${x[1]} ${p.kinds[i%p.kinds.length]}`).join('、'):'',
+ bug:p=>{const k=p.cast||[p.kind],n=k.filter(x=>/ゼミ|ヒグラシ/.test(x)).length;return k.length?'まわりの'+(n?n<k.length?'草むらと木の上':'木の上':'草むら'):''},
+ fire:()=>'正面の足元',brook:()=>'目の前を左右に流れる'};
+const where=(type,p)=>WHERE[type](p);
+
+return{create,render,where,pump,ticker,limit,level,MAP,TABLE,MORNING,SEAT,LIFE,trim,post};
 })();
