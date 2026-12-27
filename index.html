@@ -190,6 +190,7 @@ footer p{margin:0 0 6px;max-width:75ch}
 <div class="wrap bar">
   <div class="seg"><span id="l-season">季節</span><div role="group" aria-labelledby="l-season" id="season"></div></div>
   <div class="seg"><span id="l-time">時間帯</span><div role="group" aria-labelledby="l-time" id="time"></div></div>
+  <div class="seg"><span id="l-space">聞こえ方</span><div role="group" aria-labelledby="l-space" id="space"><button type="button" data-v="">ステレオ</button><button type="button" data-v="1">ヘッドホン立体</button></div></div>
   <div class="chips" id="chips" role="group" aria-label="プリセット"></div>
   <div class="mst">
     <div class="row"><label for="master">全体の音量</label><input type="range" id="master" min="0" max="1" step="0.01"><output id="master-o"></output></div>
@@ -328,8 +329,8 @@ const BIRD={
   const rep=[own(0),own(1),own(2)];let k=Math.floor(R()*3),n=Math.floor(rr(5,14));
   return{lv:.5,far:1,next(){if(n--<=0){k=(k+1+Math.floor(R()*2))%3;n=Math.floor(rr(5,14))}let t=0;const q=[],m=Math.floor(rr(3,8));for(let i=0;i<m;i++){const[p,d]=rep[k](t);const a=i?0:-5;p.forEach(x=>q.push(a?put(x,0,1,1,a):x));t+=d*rr(.99,1.01)} // 出だしは少し弱い
    return[q,R()<.12?rr(10,22):rr(1.8,4.5)]}}},
- // キジバト: 少しざらついた「デ・デー」と、澄んだ低い「ポッ・ポー」を約 1.9 秒の周期でくり返し、ふいに鳴きやむ
- 'キジバト'(){const f=rr(.93,1.07),S=rr(.95,1.08),g={n:.12,h:[.05,.03]},c={h:[.22,.1,.04]},
+ // キジバト: 「デ・デー」と、澄んだ低い「ポッ・ポー」を約 1.9 秒の周期でくり返し、ふいに鳴きやむ
+ 'キジバト'(){const f=rr(.93,1.07),S=rr(.95,1.08),g={h:[.05,.03]},c={h:[.22,.1,.04]},
    A=tone([[0,565,-20],[.03,556,-3],[.07,550,0],[.1,535,-2],[.14,492,-7],[.17,480,-20]],g),B=tone([[0,540,-22],[.035,550,-4],[.09,552,-1],[.18,546,-1.5],[.26,540,-3],[.31,534,-8],[.34,528,-24]],g),
    C=tone([[0,370,-20],[.02,430,-7],[.045,447,-3],[.08,433,-3],[.12,432,0],[.18,431,-1],[.22,427,-7],[.25,360,-26]],c),D=tone([[0,384,-18],[.03,431,-2],[.08,428,0],[.12,410,-3],[.18,403,-4],[.24,392,-5],[.3,384,-6],[.34,376,-13],[.37,345,-28]],c);
   let n=0;return{lv:.6,far:1.1,next(){const first=n<=0;if(first)n=Math.floor(rr(5,14));n--;const p=f*rr(.992,1.008),a=(first?-5:0)+rr(-1.2,.6),s=S*rr(.985,1.015),q=[put(A,0,p,s,a),put(B,.28*s,p,s,a),put(C,.96*s,p,s,a),put(D,1.36*s,p,s,a)];
@@ -362,7 +363,7 @@ function create(c){
  function mk(sec,fn){const sr=c.sampleRate,n=Math.ceil(sr*sec),b=c.createBuffer(1,n,sr),d=b.getChannelData(0);let pk=0;
   for(let i=0;i<n;i++){d[i]=fn(i/sr);pk=Math.max(pk,Math.abs(d[i]))}if(pk>0)for(let i=0;i<n;i++)d[i]/=pk;
   const fo=Math.min(64,n>>2);for(let i=0;i<fo;i++)d[n-1-i]*=i/fo;return b}
- function shot(b,t,gain,dest,rate=1,pan=rr(-.85,.85)){const s=c.createBufferSource();s.buffer=b;s.playbackRate.value=rate;const p=c.createStereoPanner();p.pan.value=pan;chain(s,G(gain),p,dest);s.start(t)}
+ function shot(b,t,gain,dest,rate=1,pan=rr(-.85,.85)){const s=c.createBufferSource();s.buffer=b;s.playbackRate.value=rate;chain(s,G(gain),aim(dest,pan));s.start(t)}
  function poi(o,rate,t0,t1,fn){if(rate<=0){o.h=t1;return}const s=Math.max(t0,o.h||0);
   if(o.r!==rate||!(o.nt>=s)){o.nt=s-Math.log(1-R())/rate;o.r=rate}
   while(o.nt<t1){fn(o.nt);o.nt-=Math.log(1-R())/rate}o.h=t1}
@@ -374,18 +375,52 @@ function create(c){
   return b}
  // 音程のない短いノイズの破裂（減衰の時定数 0.8〜80ms を 20 段階 × 3 種類）。粒の音はこれをフィルターで削って作る
  const BT=[...Array(20)].map((_,i)=>.0008*Math.pow(100,i/19)),BU=BT.map(tau=>[0,1,2].map(()=>mk(Math.min(.5,tau*7+.001),t=>(R()*2-1)*Math.exp(-t/tau)*Math.min(1,t/.0002))));
- function burst(t,type,f,Q,tau,gain,pan,dest){
-  const i=Math.max(0,Math.min(19,Math.round(19*Math.log(tau/.0008)/Math.log(100)))),s=c.createBufferSource(),x=c.createBiquadFilter(),p=c.createStereoPanner();
-  s.buffer=pick(BU[i]);s.playbackRate.value=rr(.9,1.1);x.type=type;x.frequency.value=Math.min(f,c.sampleRate*.45);x.Q.value=Q;p.pan.value=pan;
-  chain(s,x,G(gain*Math.sqrt(.002/BT[i])),p,dest);s.start(t)} // 長い破裂ほどエネルギーが大きいので、そろえる
+ function burst(t,type,f,Q,tau,gain,pan,dest,dir){
+  const i=Math.max(0,Math.min(19,Math.round(19*Math.log(tau/.0008)/Math.log(100)))),s=c.createBufferSource(),x=c.createBiquadFilter();
+  s.buffer=pick(BU[i]);s.playbackRate.value=rr(.9,1.1);x.type=type;x.frequency.value=Math.min(f,c.sampleRate*.45);x.Q.value=Q;
+  chain(s,x,G(gain*Math.sqrt(.002/BT[i])),aim(dest,pan,dir));s.start(t)} // 長い破裂ほどエネルギーが大きいので、そろえる
+ // ---- 聞こえ方の切り替え ----
+ // ステレオ: 左右の音量差だけで位置をつける。立体（イヤホン・ヘッドホン用）: 音の来る方向ごとに、両耳への届き方の違い（頭部伝達関数）をつける。
+ // 立体の計算は重いので、音の粒ごとではなく方向ごとに 1 つだけ作り（spot）、同じ方向の音をまとめて通す。
+ // 方向は [正面から右回りの角度, 見上げる角度]。stage(o,dest,map) は、dest へ入る音を立体にできるようにする。map は左右の位置（-1〜1）を方向に直す関数
+ function stage(o,dest,map){const s=dest.stage={on:false,map,dest,spots:{},seats:[],sum:null};o.stages.push(s);return dest}
+ const ear=(cx,[a,e],to)=>{const h=cx.createPanner(),A=a*Math.PI/180,E=e*Math.PI/180;h.panningModel='HRTF';h.rolloffFactor=0; // 距離による変化は音源の側でつけてある
+  h.positionX.value=Math.sin(A)*Math.cos(E);h.positionY.value=Math.sin(E);h.positionZ.value=-Math.cos(A)*Math.cos(E);h.connect(to);return h};
+ const flatten=(cx,to)=>{const p=cx.createBiquadFilter(),h=cx.createBiquadFilter();p.type='peaking';p.frequency.value=240;p.Q.value=.6;p.gain.value=-5.5;h.type='highshelf';h.frequency.value=7500;h.gain.value=2.5;p.connect(h);h.connect(to);return p}; // 全方向の平均で見た音色の変化（低い音のこもり）を打ち消す。方向による違いは残る
+ function spot(s,[a,e]){a=((a+179)%360+360)%360-179;const k=a+','+e;s.sum=s.sum||flatten(c,s.dest);return s.spots[k]=s.spots[k]||ear(c,[a,e],s.sum)}
+ // 鳴り続ける雑音は、dirs の各方向から別々の雑音が届いた音を先に 1 回だけ計算しておき、輪にして再生する（鳴らしながら計算するより、ずっと軽い）
+ const FD={};
+ function field(kind,dirs){const k=kind+dirs.join('|');return FD[k]=FD[k]||(()=>{const z=N[kind],sr=c.sampleRate,n=Math.round(z.end*sr),oc=new OfflineAudioContext(2,n*2,sr),to=flatten(oc,oc.destination);
+   dirs.forEach(d=>{const x=oc.createBufferSource();x.buffer=z.b;x.loop=true;x.loopEnd=z.end;x.connect(ear(oc,d,to));x.start(0,R()*z.end*.95)});
+   return oc.startRendering().then(b=>{const o=c.createBuffer(2,n,sr);[0,1].forEach(i=>o.copyToChannel(b.getChannelData(i).subarray(n),i));return FD[k].buf=o})})()} // 1 周目は響きの立ち上がりを含むので、2 周目を使う（継ぎ目なくつながる）
+ function aim(dest,pan,dir){const s=dest.stage;if(s&&s.on)return spot(s,dir||s.map(pan)); // 短い音のつなぎ先
+  return panTo(pan,dest)}
+ // 鳴り続ける音: ステレオの経路 flat と立体の経路 deep を、初めて使うときに作り、切り替えではなめらかに入れ替える。
+ // end は鳴り終わる時刻。need は先に計算しておく雑音 [種類, 方向] で、できるまではステレオのまま鳴らす
+ function both(next,flat,deep,{end=Infinity,need}={}){const s=next.stage,q={end,f:null,d:null,ok:!need};
+  q.go=(on,at)=>{if(on&&!q.ok){if(!q.f)q.go(false,true);Promise.all(need.map(a=>field(...a))).then(()=>{q.ok=true;if(s.on)q.go(true)});return}
+   if(on&&!q.d)q.d=deep(s);if(!on&&!q.f)q.f=flat();
+   [[q.f,on?0:1],[q.d,on?1:0]].forEach(([a,x])=>a&&a.forEach(g=>{if(at)g.gain.value=x;else g.gain.setTargetAtTime(x,c.currentTime,.05)}))};
+  s.seats=s.seats.filter(x=>x.end>c.currentTime);s.seats.push(q);q.go(s.on,true);return q}
+ const pass=(n,to,ch)=>{const g=G(0);if(ch===undefined)n.connect(g);else n.connect(g,ch);g.connect(to);return g};
+ const panTo=(x,to)=>{const p=c.createStereoPanner();p.pan.value=x;p.connect(to);return p};
+ // 1 か所から出る音
+ const seat=(n,next,pan,dir,end)=>both(next,()=>[pass(n,panTo(pan,next))],s=>[pass(n,spot(s,dir||s.map(pan)))],{end});
+ // 左右 2ch の音。立体では左と右をそれぞれの方向に置く
+ const wide=(n,next,dirs,end)=>both(next,()=>[pass(n,next)],s=>{const x=c.createChannelSplitter(2);n.connect(x);return dirs.map((d,i)=>pass(x,spot(s,d),i))},{end});
+ // 鳴り続ける雑音 n。立体では dirs の各方向から届く雑音に替える。lv はそのときの倍率
+ const from=(kind,dirs,lv,to)=>{const b=FD[kind+dirs.join('|')].buf,x=c.createBufferSource();x.buffer=b;x.loop=true;x.start(0,R()*b.duration*.95);return pass(chain(x,G(lv)),to)};
+ const bed=(n,kind,next,dirs,lv)=>both(next,()=>[pass(n,next)],()=>[from(kind,dirs,lv,next)],{need:[[kind,dirs]]});
+ const AROUND=[[-45,15],[45,15],[-135,15],[135,15]];
  // 出力 out（ゲイン K）→ dest。残響へ送る send はミキサー側にあるので、ここでは接続しない
- function layer(K,dest){const o={K};o.out=G(K);o.bus=G(1);o.bus.connect(o.out);o.out.connect(dest);o.send=G(0);return o}
+ function layer(K,dest){const o={K,stages:[]};o.out=G(K);o.bus=G(1);o.bus.connect(o.out);o.out.connect(dest);o.send=G(0);return o}
 
  const MAKE={
   wave(dest){const o=layer(1.1,dest),lim=c.createDynamicsCompressor();
    o.bus.disconnect();o.bus.connect(lim);lim.connect(o.out);lim.threshold.value=-15;lim.knee.value=6;lim.ratio.value=8;lim.attack.value=.002;lim.release.value=.2;
    // 途切れない「遠くの波」: 低すぎる音と高すぎる音を落としたノイズ。左右は半分ほど共通
-   const fg=G(0),fh=F('highpass',160,.5),fl=F('highshelf',1800);fl.gain.value=-11;chain(st('pink'),fh,fl,fg,o.bus);src('pink').connect(fh);
+   const fg=G(0),fh=F('highpass',160,.5),fl=F('highshelf',1800);fl.gain.value=-11;chain(fh,fl,fg,o.bus);const fs=G(1);st('pink').connect(fs);src('pink').connect(fs);
+   stage(o,o.bus,x=>[Math.round(x*2)*38,0]);stage(o,fh);bed(fs,'pink',fh,[[-76,0],[-38,0],[38,0],[76,0]],1); // 立体では、海は正面に左右いっぱい
    const rg=G(0);chain(src('brown'),F('lowpass',160),rg,o.bus);
    // 大きな波が重なった瞬間に音割れしないよう、強い音だけなめらかに抑える（ふだんの音量では素通し）
    let lt=null,x1=0,x2=0,cl=[]; // cl: 泡・小石・しぶきなど、粒の群れ
@@ -404,7 +439,7 @@ function create(c){
    function wave(t,p,k,pan,bright){
     const rock=p.shore==='岩場',peb=p.shore==='小石の浜',z=p.size,A=(.12+.75*z)*k,up=rock?rr(.8,1.8):rr(1.6,3)*(.7+.5*z),W=rr(1.1,2)*(.6+.8*z)*(rock?.6:1);
     const dir=R()<.5?-1:1,run=rr(.5,1.6)*(rock?.4:1); // 岸沿いに砕けていく向きと時間
-    [-1,0,1].forEach((d,i)=>{const s0=t+(d*dir+1)/2*run,cr=s0+up,a=A*rr(.6,1)*(d?.75:1),hi=bright*(1.1-.7*z),pn=c.createStereoPanner(),end=cr+W+9;pn.pan.value=Math.max(-.95,Math.min(.95,pan+d*.7));pn.connect(o.bus);
+    [-1,0,1].forEach((d,i)=>{const s0=t+(d*dir+1)/2*run,cr=s0+up,a=A*rr(.6,1)*(d?.75:1),hi=bright*(1.1-.7*z),pn=G(1),end=cr+W+9;seat(pn,o.bus,Math.max(-.95,Math.min(.95,pan+d*.7)),null,end);
      const n=src('pink',s0),f=F('lowpass',500,.4),g=G(0);chain(n,F('highpass',rock?90:170,.5),f,g,pn);
      g.gain.setValueAtTime(.0001,s0);g.gain.exponentialRampToValueAtTime(.22*a,s0+up*.55);g.gain.exponentialRampToValueAtTime(a,cr);g.gain.setTargetAtTime(.4*a,cr+.15,rock?.35:.7);g.gain.setTargetAtTime(0,cr+W,1.1+.6*z);
      const top=(1500+3800*Math.min(1,.4+a))*bright*(1.15-.65*z);f.frequency.setValueAtTime(450,s0);f.frequency.exponentialRampToValueAtTime(900+500*z,s0+up*.7);f.frequency.exponentialRampToValueAtTime(top,cr+.1);f.frequency.setTargetAtTime(top*.45,cr+.5,1.4);
@@ -425,12 +460,15 @@ function create(c){
   wind(dest){const o=layer(.9,dest);
    // まず風速 U(t) を作り、左・中央・右の3か所を時間差で通り過ぎさせる。それぞれの場所で、風速に応じた音を鳴らす
    const lg=G(0);chain(src('brown'),F('lowpass',110),lg,o.bus); // 風圧の低い音
-   const PT=[-.7,0,.7].map(x=>{const pn=c.createStereoPanner();pn.pan.value=x;pn.connect(o.bus);
-    const b=F('bandpass',500,.6),bg=G(0);chain(src('pink'),b,bg,pn); // 風が枝葉や壁を抜ける「ゴー」「ザー」
-    const h=F('bandpass',5200,.45),hg=G(0);chain(src('white'),h,F('lowpass',8500,.5),hg,pn); // 葉先・草の擦れる「サー」
-    return{x,b,bg,h,hg,c:{}}});
+   // 立体では後ろにも3か所を足して（rear）まわり全体から鳴らし、6か所にしたぶん1か所の大きさを下げる
+   stage(o,o.bus);const mkp=([x,az],rear)=>{const pn=G(1),D=[[az,0]];
+    const b=F('bandpass',500,.6),bg=G(0);chain(b,bg,pn); // 風が枝葉や壁を抜ける「ゴー」「ザー」
+    const h=F('bandpass',5200,.45),hg=G(0);chain(h,F('lowpass',8500,.5),hg,pn); // 葉先・草の擦れる「サー」
+    both(o.bus,()=>rear?[]:[pass(src('pink'),b),pass(src('white'),h),pass(pn,panTo(x,o.bus))],()=>[from('pink',D,.71,b),from('white',D,.71,h),pass(pn,o.bus)],{need:[['pink',D],['white',D]]});
+    return{x,az,rear,b,bg,h,hg,c:{}}},PT=[[-.7,-60],[0,0],[.7,60]].map(q=>mkp(q));
+   o.turn=on=>{if(on&&PT.length<4)PT.push(...[[-.7,-120],[0,180],[.7,120]].map(q=>mkp(q,true)))};
    // 家の外: すき間風の笛。細い帯域のノイズなので、純粋な音程にはならない
-   const WH=[[430,-.35],[690,.4]].map(([f,x])=>{const b1=F('bandpass',f,22),b2=F('bandpass',f,22),g=G(0),pn=c.createStereoPanner();pn.pan.value=x;chain(src('white'),b1,b2,g,pn,o.bus);return{f,b1,b2,g,x:0}});
+   const WH=[[430,-.35,-135],[690,.4,45]].map(([f,x,az])=>{const b1=F('bandpass',f,22),b2=F('bandpass',f,22),g=G(0),D=[[az,0]];chain(b1,b2,g);both(o.bus,()=>[pass(src('white'),b1),pass(g,panTo(x,o.bus))],()=>[from('white',D,1,b1),pass(g,o.bus)],{need:[['white',D]]});return{f,b1,b2,g,x:0}});
    const ou=[[.7,.35],[3.5,.85],[12,.4]].map(([tau,w])=>({tau,w,x:0}));let lt=null,hist=[],dir=1,flip=0;
    o.tick=(t0,t1,p)=>{const dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;const W=WIND[p.place]||WIND['松林'],z=p.level,tn=p.tone??1; // gust: 突風の強さ、tone: 音の高さ（どちらも 1 が標準）
     let v=0;ou.forEach(u=>{u.x+=-u.x/u.tau*dt+Math.sqrt(2*dt/u.tau)*gauss();v+=u.w*u.x}); // 速い乱れ・突風・ゆっくりした強弱（標準偏差およそ1）
@@ -441,7 +479,7 @@ function create(c){
     PT.forEach(k=>{const r=at((k.x*dir+.7)*1.1),U=p.U*r,e=Math.pow(r,2.3); // 音の強さは風速のおよそ 2.3 乗（振幅）
      k.b.frequency.setTargetAtTime(W.fc(U)*tn,t0,.2);k.bg.gain.setTargetAtTime(lerpAt(W.body,z)*e,t0,.12);
      k.h.frequency.setTargetAtTime(Math.min(12000,W.hf*tn*Math.pow(r,.25)),t0,.2);k.hg.gain.setTargetAtTime(lerpAt(W.hiss,z)*e*Math.pow(r,.6),t0,.12);
-     if(W.rate)poi(k.c,Math.min(45,W.rate*U*r),t0,t1,u=>burst(u,'bandpass',rr(2200,8500),1,rr(.0008,.004),lerpAt(W.grain,z)*e*Math.pow(R(),2),k.x+rr(-.25,.25),o.bus))});
+     if(W.rate&&(o.on||!k.rear))poi(k.c,Math.min(45,W.rate*U*r)*(o.on?.5:1),t0,t1,u=>burst(u,'bandpass',rr(2200,8500),1,rr(.0008,.004),lerpAt(W.grain,z)*e*Math.pow(R(),2),k.x+rr(-.25,.25),o.bus,[k.az%180?k.az:(R()<.5?-1:1)*(k.az?120:60),0]))});
     WH.forEach((w,i)=>{const r=at(i*.6);w.x+=-w.x/2*dt+Math.sqrt(dt)*gauss();const f=w.f*tn*Math.pow(r,.7)*Math.pow(p.U/5,.25)*(1+.02*w.x);
      [w.b1,w.b2].forEach(b=>b.frequency.setTargetAtTime(f,t0,.15));w.g.gain.setTargetAtTime(W.wh?lerpAt(W.wh,z)*Math.pow(Math.max(0,r-(i?.95:.75)),1.4):0,t0,.18)})};
    return o},
@@ -451,11 +489,13 @@ function create(c){
    // 構成: 雨粒（1粒ずつ）＋「サー」（無数の細かい粒の重なり）＋低い「ゴー」→ うねり（flu）→ 場所ごとの音色補正（EQ）→ 出力
    const flu=G(1),eqIn=G(1),eq=EQF.map((f,i)=>{const x=c.createBiquadFilter();x.type=i===0?'lowshelf':i===EQF.length-1?'highshelf':'peaking';x.frequency.value=f;x.Q.value=1.2;x.gain.value=0;return x});
    chain(flu,eqIn,...eq,o.bus);
-   const sl=F('lowpass',7000,.5),sg=G(0);chain(st('white'),F('highpass',500,.5),sl,sg,flu); // 左右で独立した「サー」
-   const pg=G(0);chain(st('pink'),F('lowpass',1400,.5),pg,flu);
+   const sl=F('lowpass',7000,.5),sg=G(0);const hp=stage(o,F('highpass',500,.5));chain(hp,sl,sg,flu);bed(st('white'),'white',hp,AROUND,.71); // 左右で独立した「サー」
+   const pg=G(0),pl=stage(o,F('lowpass',1400,.5));chain(pl,pg,flu);bed(st('pink'),'pink',pl,AROUND,.71);
+   // 立体での雨粒: トタン屋根は頭上、テントは斜め上、窓ガラスは正面、葉っぱはまわり全体
+   let sf='葉っぱ';stage(o,tl);stage(o,eqIn,x=>sf==='窓ガラス'?[Math.round(x*2)*30,0]:[Math.round(x*3.3)*60,sf==='トタン屋根'?60:sf==='テント'?45:15]);
    const rg=G(0),rgf=G(1);chain(src('brown'),F('lowpass',220,.6),rg,rgf,flu); // 低い「ゴー」は1つの音源を左右共通に（低音は左右でそろう）
    const sp=q=>Object.assign({bed:1,pink:1,lp:1,rate:1,drops:1,rumble:1,flu:2},RAIN[q.surface]);
-   o.set=p=>{const t=c.currentTime,a=p.amount,q=sp(p);tg.gain.setTargetAtTime((p.thunder||0)/.9,t,.3);tl.frequency.setTargetAtTime(p.surface==='葉っぱ'||p.surface==='テント'?900:260,t,.3); // 屋内では壁と屋根が高い音をさえぎる
+   o.set=p=>{const t=c.currentTime,a=p.amount,q=sp(p);sf=p.surface;tg.gain.setTargetAtTime((p.thunder||0)/.9,t,.3);tl.frequency.setTargetAtTime(p.surface==='葉っぱ'||p.surface==='テント'?900:260,t,.3); // 屋内では壁と屋根が高い音をさえぎる
     sg.gain.setTargetAtTime(1.1*Math.pow(a,1.3)*q.bed,t,.4);pg.gain.setTargetAtTime(.8*a*(.3+p.drop)*q.bed*q.pink,t,.4);
     sl.frequency.setTargetAtTime((9000-4500*p.drop)*q.lp,t,.4);rg.gain.setTargetAtTime(.9*a*q.rumble*(p.thunder?.2:1),t,.4); // 遠雷があるときは、埋もれないよう鳴りっぱなしの「ゴー」を下げる
     
@@ -471,7 +511,7 @@ function create(c){
    let tn=null; // 次に雷が鳴る時刻
    function roll(t0){if(tn===null||t0>tn+90)tn=t0+rr(3,9);if(t0<tn)return;
     const w=thunder(),b=c.createBuffer(2,w.n,TSR),s=c.createBufferSource();w.D.forEach((d,i)=>b.copyToChannel(d,i));s.buffer=b;
-    chain(s,G(rr(.65,1.15)*Math.pow(5/w.km,.5)),tl);s.start(t0+.05);tn=t0+w.n/TSR*.7+rr(8,28)}
+    const g=G(rr(.65,1.15)*Math.pow(5/w.km,.5)),az=60*Math.floor(R()*6);chain(s,g);wide(g,tl,[[az,15],[az+60,15]],t0+w.n/TSR+1);s.start(t0+.05);tn=t0+w.n/TSR*.7+rr(8,28)}
    function drop(t,Rmm,surface,dg){
     // 雨粒の直径 D（mm）: Marshall–Palmer 分布 N(D)∝exp(-ΛD)、Λ=4.1·R^-0.21 から 0.5〜5.5mm の範囲で選ぶ
     const L=4.1*Math.pow(Rmm,-.21),D=.5-Math.log(1-R()*(1-Math.exp(-L*5)))/L;
@@ -483,7 +523,7 @@ function create(c){
      burst(t,cp.type,f,cp.Q,cp.tau*rr(.7,1.4),dg*amp*near*cp.g*rr(.6,1),pan,eqIn)})}
    return o},
 
-  bug(dest){const o=layer(1,dest);o.ins=[];
+  bug(dest){const o=layer(1,dest);o.ins=[];stage(o,o.bus);
    // 1匹ずつ、種ごとの鳴き方（音程・倍音・パルスの間隔・節の形）で鳴かせる。数値の出典は README の参考資料
    const wet=G(.12),cv=c.createConvolver();cv.buffer=room(1.2,.28);o.bus.connect(cv);chain(cv,wet,o.out); // 草むら・林の響き
    const air=G(.012);chain(st('pink'),F('lowpass',1500,.4),air,o.bus); // 夜の空気のかすかな「サー」
@@ -499,8 +539,8 @@ function create(c){
      let T=nz();for(let k=0;k<40;k++){const q=nz();T=T.map((v,i)=>.985*v+.173*q[i])}const T0=T.slice();
      for(let k=0;k<n;k++){const q=nz(),nz1=nz(),x=Math.max(0,1-(n-k)/60),a=(k%2?V.odd:1)*(1+.12*gauss()),o0=Math.floor((k+(1-V.same)*(V.jit||.12)*gauss())*sr/V.rate)+d.length;
       for(let i=0;i<L;i++){T[i]=.985*T[i]+.173*q[i];const w=Math.sqrt(1-x*x)*T[i]+x*T0[i];d[(o0+i)%d.length]+=a*(V.same*w+(1-V.same)*nz1[i])}}return b})();
-   function mkBug(sp,i){const V=VO[sp],env=G(0),am=G(1),lp=F('lowpass',14000,.5),pn=c.createStereoPanner(),r=i===0?rr(1,1.4):i===1?rr(1.6,2.4):Math.sqrt(6+R()*30),lv=G(.5*(V.lv||1)/r),ends=[]; // r: 距離。1匹は近く、ほかは遠く（最大6m。遠いほど小さく、高い音が草に吸われる）
-    lp.frequency.value=16000/Math.pow(r,.45);pn.pan.value=rr(-.9,.9);let osc=null,rate=null,res=null;const f=(V.f||0)*rr(.96,1.04),tune=rr(.95,1.05);
+   function mkBug(sp,i){const V=VO[sp],env=G(0),am=G(1),lp=F('lowpass',14000,.5),pan=rr(-.9,.9),r=i===0?rr(1,1.4):i===1?rr(1.6,2.4):Math.sqrt(6+R()*30),lv=G(.5*(V.lv||1)/r),ends=[]; // r: 距離。1匹は近く、ほかは遠く（最大6m。遠いほど小さく、高い音が草に吸われる）
+    lp.frequency.value=16000/Math.pow(r,.45);let osc=null,rate=null,res=null;const f=(V.f||0)*rr(.96,1.04),tune=rr(.95,1.05);
     if(V.noise){const n=src('white'),bz=c.createOscillator(),bd=G(.45);bz.type='sawtooth';bz.frequency.value=rr(70,90);chain(bz,bd);bd.connect(am.gain);am.gain.value=.55;bz.start();
      chain(n,F('bandpass',V.noise*rr(.95,1.05),2.2),am,env);ends.push(n,bz)}
     else if(V.rate){const s=c.createBufferSource();s.buffer=pulses(sp);s.loop=true;s.start(0,R()*2.9);ends.push(s);rate=s.playbackRate;rate.value=tune;
@@ -511,8 +551,8 @@ function create(c){
     else{osc=c.createOscillator();osc.setPeriodicWave(wv(V.h));osc.frequency.value=f;osc.start();chain(osc,am,env);
      const jn=src('white'),jf=F('lowpass',150,.5),jm=G(f*.2),ja=G(4);chain(jn,jf,jm);jm.connect(osc.frequency);jf.connect(ja);ja.connect(am.gain);ends.push(osc,jn)} // 翅の歯が擦れるむら（音程 約0.5%、強さ 約1割の不規則な揺れ）
     if(V.am){const l=c.createOscillator(),d=G(V.am[1]);l.frequency.value=V.am[0]*rr(.92,1.08);am.gain.value=1-V.am[1];chain(l,d);d.connect(am.gain);l.start();ends.push(l)}
-    chain(env,lp,pn,lv,o.bus);
-    return{sp,env:env.gain,osc,rate,tune,tone:(hz,t,k)=>res.forEach(([p,m])=>p.setTargetAtTime(hz*m,t,k)),f,left:0,sp0:rr(.93,1.07),nx:0,stop(){const t=c.currentTime;env.gain.cancelScheduledValues(t);env.gain.setTargetAtTime(0,t,.02);ends.forEach(x=>x.stop(t+.3))}}}
+    chain(env,lp,lv);const at=seat(lv,o.bus,pan,[(pan<0?-1:1)*[40,140,90,0,180][i%5],V.rate||sp==='ヒグラシ'?30:-15]); // 立体では、左右はそのままで前・後ろ・横の順に散らす。セミは木の上、ほかは草むら
+    return{sp,env:env.gain,osc,rate,tune,tone:(hz,t,k)=>res.forEach(([p,m])=>p.setTargetAtTime(hz*m,t,k)),f,left:0,sp0:rr(.93,1.07),nx:0,stop(){const t=c.currentTime;env.gain.cancelScheduledValues(t);env.gain.setTargetAtTime(0,t,.02);ends.forEach(x=>x.stop(t+.3));at.end=t+.3}}}
    const pulse=(e,t,a,len,floor=0,at=.004,rel=.01)=>{e.setTargetAtTime(a,t,at);e.setTargetAtTime(floor,t+len,rel)};
    // 1節ぶんを予約し、次の節までの秒数を返す
    const SONG={
@@ -561,12 +601,12 @@ function create(c){
   fire(dest){const o=layer(1,dest);
    // 炎: 1か所で燃えるので左右共通の音源にする。低い「ゴー」、炎のはためき（lb）、ごく小さな「サー」
    const rg=G(0),puff=G(1);chain(src('brown'),F('lowpass',150,.6),F('lowpass',220,.6),rg,puff,o.bus);
-   const lb=F('bandpass',500,.9),lgn=G(0);chain(src('pink'),lb,lgn,o.bus);
-   const hg=G(0);chain(st('white'),F('bandpass',5500,.4),hg,o.bus);
+   stage(o,o.bus);const lb=F('bandpass',500,.9),lgn=G(0);chain(lb,lgn,o.bus);stage(o,lb);bed(src('pink'),'pink',lb,[[0,-30]],1.41); // 立体では正面の足元
+   const hg=G(0),hb=stage(o,F('bandpass',5500,.4));chain(hb,hg,o.bus);bed(st('white'),'white',hb,[[-15,-30],[15,-30]],1);
    // 暖炉: 炉と部屋の短い響き（rv）と、煙突へ吸い込まれる低い「ゴー」（dg）。屋外では 0
    const rv=c.createConvolver(),rvg=G(0);rv.buffer=room(.7,.12);o.bus.connect(rv);rv.connect(rvg);rvg.connect(o.out);
    const db=F('bandpass',130,.8),dg=G(0);chain(src('pink'),db,dg,o.bus);
-   const CB=G(1),cl=F('highshelf',5000);// 大きくはぜた瞬間に音割れしないよう、強い音だけなめらかに抑える
+   const CB=stage(o,G(1),x=>[Math.round(x*3)*15,-30]),cl=F('highshelf',5000);// 大きくはぜた瞬間に音割れしないよう、強い音だけなめらかに抑える
    const ws=c.createWaveShaper();ws.curve=Float32Array.from({length:1025},(_,i)=>1.5*Math.tanh((i-512)/512*3/1.5));ws.oversample='2x';chain(CB,G(1/3),ws,cl,o.bus);
    o.set=p=>{const t=c.currentTime,fp=p.place==='暖炉';rvg.gain.setTargetAtTime(fp?.8:0,t,.3);cl.gain.setTargetAtTime(fp?-6:0,t,.3);if(!fp)dg.gain.setTargetAtTime(0,t,.3)};
    o.c={};let ph=0,lt=null,x1=0,x2=0,fl=.5;
@@ -592,13 +632,13 @@ function create(c){
    // 森の響き: 幹や葉で散った音が 0.5 秒ほど残る。高い音ほど早く消える。遠い鳥ほど響きの割合が大きい
    const sr=c.sampleRate,L=Math.floor(sr*1.4),ib=c.createBuffer(2,L,sr);
    for(let ch=0;ch<2;ch++){const d=ib.getChannelData(ch);let lp=0;for(let i=Math.floor(sr*.012);i<L;i++){const t=i/sr;lp+=((R()*2-1)-lp)*(.25+.55*Math.exp(-t/.15));d[i]=lp*(Math.exp(-t/.17)+.12*Math.exp(-t/.45))}}
-   const cv=c.createConvolver(),wet=G(1),near=G(1);cv.buffer=ib;chain(cv,wet,o.bus);near.connect(o.bus);
-   function mk1(kind,i){const v=BIRD[kind](i),k=v.far||1,r=(i===0?rr(1,1.5):rr(1.6,3.8))*k,lv=(v.lv||1)*k,lp=F('lowpass',Math.min(16000,15000/Math.pow(r,.6)),.5),pn=c.createStereoPanner(),dry=G(.34*lv/r),snd=G(.2*lv/k/Math.pow(r/k,.45));
-    pn.pan.value=(i%2?-1:1)*rr(.1,.8);chain(lp,dry,pn,near);chain(lp,snd,cv); // 直接届く音は距離に反比例、響きはゆるやかに小さくなる
-    return{kind,v,lp,nx:null,cur:null,stop(){if(this.cur)this.cur.gain.setTargetAtTime(0,c.currentTime,.08)}}}
+   const cv=c.createConvolver(),wet=G(1),near=G(1);cv.buffer=ib;chain(cv,wet,o.bus);near.connect(o.bus);stage(o,near);
+   function mk1(kind,i){const v=BIRD[kind](i),k=v.far||1,r=(i===0?rr(1,1.5):rr(1.6,3.8))*k,lv=(v.lv||1)*k,lp=F('lowpass',Math.min(16000,15000/Math.pow(r,.6)),.5),dry=G(.34*lv/r),snd=G(.2*lv/k/Math.pow(r/k,.45));
+    chain(lp,dry);const q15=x=>Math.round(x/15)*15,at=seat(dry,near,(i%2?-1:1)*rr(.1,.8),[q15(SEAT[i%SEAT.length][0]+rr(-10,10)),q15(rr(10,35))]);chain(lp,snd,cv); // 直接届く音は距離に反比例、響きはゆるやかに小さくなる
+    return{kind,v,lp,at,nx:null,cur:null,stop(){if(this.cur)this.cur.gain.setTargetAtTime(0,c.currentTime,.08);this.at.end=c.currentTime+1}}}
    o.set=p=>{near.gain.setTargetAtTime(Math.pow(10,-.7*(p.far||0)),c.currentTime,.15); // far: 0 近く〜1 遠く。遠いと直接の音が減り、響きの割合が増える
     const key=p.kinds.join();if(o.key!==key){o.ins.forEach(b=>b.stop());o.ins=[];o.key=key}
-    while(o.ins.length<p.count)o.ins.push(mk1(p.kinds[o.ins.length%p.kinds.length],o.ins.length));while(o.ins.length>p.count)o.ins.pop().stop()};
+    while(o.ins.length<p.count)o.ins.push(mk1(p.kinds[o.ins.length%p.kinds.length],o.ins.length));while(o.ins.length>p.count)o.ins.pop().stop();};
    o.tick=(t0,t1)=>{o.ins.forEach((b,i)=>{if(b.nx===null||b.nx<t0)b.nx=b.nx===null?t0+(i?rr(2,9):rr(.3,1.5)):t0+rr(.5,3);
     if(b.nx<t1){const[q,gap]=b.v.next(),d=sing(sr,q),bf=c.createBuffer(1,d.length,sr),s=c.createBufferSource(),g=G(rr(.8,1));bf.copyToChannel(d,0);s.buffer=bf;chain(s,g,b.lp);s.start(b.nx);b.cur=g;b.nx+=d.length/sr+gap}})};
    return o},
@@ -608,7 +648,8 @@ function create(c){
    const W0=waterBands(c.sampleRate),mix=G(1),pk=F('peaking',800,1.6),sh=F('highshelf',4500),live=G(1);pk.gain.value=5;
    // 左右の広がり: 1 でそのまま、0 で中央に集まる
    const sp=c.createChannelSplitter(2),mg=c.createChannelMerger(2),wa=[G(1),G(1)],wb=[G(0),G(0)];
-   chain(mix,pk,sh,sp);live.connect(sh);[0,1].forEach(i=>{sp.connect(wa[i],i);wa[i].connect(mg,0,i);sp.connect(wb[i],i);wb[i].connect(mg,0,1-i)});mg.connect(o.bus);
+   chain(pk,sh,sp);live.connect(sh);stage(o,pk);wide(mix,pk,[[-55,-15],[55,-15]]);stage(o,live,x=>[Math.round(x*2)*38,-15]); // 立体では、目の前を左右に流れる
+   [0,1].forEach(i=>{sp.connect(wa[i],i);wa[i].connect(mg,0,i);sp.connect(wb[i],i);wb[i].connect(mg,0,1-i)});mg.connect(o.bus);
    const BD=W0.map(d=>{const b=c.createBuffer(2,d.n,c.sampleRate);b.copyToChannel(d.L,0);b.copyToChannel(d.R,1);
     const s=c.createBufferSource(),g=G(0);s.buffer=b;s.loop=true;s.start(0,R()*b.duration*.95);chain(s,g,mix);return{g,x:0}});
    const rg=G(0),rf=F('lowpass',200,.5);chain(src('brown'),rf,rg,o.bus); // 水の落ちる低い「ゴー」。左右共通
@@ -619,7 +660,8 @@ function create(c){
    const SP=[-.6,-.1,.35,.75].map(x=>({x:x+rr(-.15,.15),f:rr(380,800),until:0,next:0})); // 石の間の決まった場所
    let lt=null,y=0;
    o.set=p=>{const t=c.currentTime,B=brookAt(p.level,p.pitch??1),far=+p.far;sh.gain.setTargetAtTime(-3*far,t,.4);
-    [0,1].forEach(i=>{const w=1-.55*far;wa[i].gain.setTargetAtTime((1+w)/2,t,.4);wb[i].gain.setTargetAtTime((1-w)/2,t,.4)});
+    [0,1].forEach(i=>{const w=1-.55*far,a=(1+w)/2,b=(1-w)/2;wa[i].gain.setTargetAtTime(o.on?1:a,t,.4);wb[i].gain.setTargetAtTime(o.on?0:b,t,.4)}); // 立体では左右を混ぜると方向が崩れるので混ぜない
+   
     live.gain.setTargetAtTime(1-.55*far,t,.4);rf.frequency.setTargetAtTime(B.lf,t,.4);rg.gain.setTargetAtTime(B.low,t,.4)};
    o.tick=(t0,t1,p)=>{const B=brookAt(p.level,p.pitch??1),far=+p.far,dt=lt===null?0:Math.min(1,Math.max(0,t0-lt));lt=t0;
     y+=-y/1.2*dt+Math.sqrt(2*dt/1.2)*gauss();pk.frequency.setTargetAtTime(B.pk*Math.pow(2,.38*Math.max(-2,Math.min(2,y))),t0,.15); // こもりの高さがゆっくり動く
@@ -634,11 +676,14 @@ function create(c){
        q.f*=Math.pow(2,rr(-.07,.09));q.next+=q.gap*rr(.55,1.6)}})};
    return o}
  };
- return{make:(type,dest)=>MAKE[type](dest)};
+ // space(on): 立体とステレオを切り替える（はじめはステレオ）
+ return{make:(type,dest)=>{const o=MAKE[type](dest);o.on=false;o.space=on=>{if(o.on===!!on)return;o.on=!!on;o.stages.forEach(s=>{s.on=o.on;s.seats=s.seats.filter(q=>q.end>c.currentTime);s.seats.forEach(q=>q.go(o.on))});if(o.turn)o.turn(o.on)};return o}};
 }
 
 /* AI 版の条件（選択肢の番号）を、合成音のパラメータに置き換える。
    合成音で表せない条件は近い設定で代用し、note() がその説明を返す（表せる条件なら空文字）。 */
+// 立体で鳴らすときの鳥の位置（正面から右回りの角度と呼び名）。1羽目から順に使う。ステレオと同じく奇数番目は右、偶数番目は左
+const SEAT=[[35,'右前'],[-140,'左後ろ'],[140,'右後ろ'],[-40,'左前'],[90,'右横'],[-90,'左横']];
 const MORNING=['ウグイス','シジュウカラ','キジバト','カッコウ']; // 鳥の「混合」
 // 季節と時間帯ごとに鳴く鳥と虫。前にあるものから順に加わる。根拠は README の参考資料
 const LIFE={
@@ -729,7 +774,7 @@ function render(oc,id,g,T,dest=oc.destination){
  for(let t=step;t<T;t+=step)oc.suspend(t).then(()=>{step5(t);oc.resume()});
  return oc.startRendering()}
 
-return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,LIFE,trim,post};
+return{create,render,pump,ticker,limit,level,MAP,TABLE,MORNING,SEAT,LIFE,trim,post};
 })();
 </script>
 <script>
@@ -775,6 +820,12 @@ const LAYERS=[
 ];
 const SEASONS=['春','夏','秋','冬'],TIMES=['朝','昼','夕','夜'];
 // at: 季節と時間帯
+// 「ヘッドホン立体」のときの、それぞれの音の位置（dsp.js の配置の説明）
+const AT={wave:()=>'正面に、左から右まで広がる',wind:o=>'まわり全体'+(o.place==='家の外'?'（すき間風の笛は右前と左後ろ）':''),
+ rain:o=>({'葉っぱ':'まわり全体','トタン屋根':'雨粒は頭の上','窓ガラス':'雨粒は正面の窓','テント':'雨粒は斜め上'})[o.surface]+(o.thunder==='あり'?'、雷は毎回ちがう方向':''),
+ bird:o=>{const k=birds();return k.length?NatureDSP.SEAT.slice(0,o.count).map((x,i)=>`${x[1]} ${k[i%k.length]}`).join('、'):''},
+ bug:o=>{const k=o.kind==='おまかせ'?cast('bug'):[o.kind],tree=k.filter(x=>/ゼミ|ヒグラシ/.test(x)).length;return k.length?'まわりの'+(tree?tree<k.length?'草むらと木の上':'木の上':'草むら'):''},
+ fire:()=>'正面の足元',brook:()=>'目の前を左右に流れる'};
 const PRESETS={
  '海辺の夜':{at:['秋','夜'],wave:{on:true,vol:.75,shore:'砂浜',size:.55,period:9,dist:.35},wind:{on:true,vol:.35,place:'草原',speed:.25,gust:.35,tone:.5},bug:{on:true,vol:.5,count:6,tempo:1}},
  '雨の山小屋':{at:['秋','夜'],rain:{on:true,vol:.75,amount:.65,drop:.5,surface:'トタン屋根'},fire:{on:true,vol:.65,place:'暖炉',power:.5,crackle:.45,pop:.3},wind:{on:true,vol:.4,place:'家の外',speed:.4,gust:.5,tone:.5}},
@@ -788,8 +839,8 @@ const PRESETS={
 const KEY='nature-sound-v1';
 
 /* ---------- 状態 ---------- */
-const def=()=>{const L={};LAYERS.forEach(l=>{const o={on:l.on,vol:l.vol};l.params.forEach(p=>o[p.id]=p.v);L[l.id]=o});return{master:.8,timer:0,preset:'海辺の夜',season:'秋',time:'夜',L}};
-const merge=d=>{const s=def();if(!d||typeof d!=='object')return s;if(typeof d.master==='number')s.master=d.master;if(typeof d.timer==='number')s.timer=d.timer;if(typeof d.preset==='string')s.preset=d.preset;
+const def=()=>{const L={};LAYERS.forEach(l=>{const o={on:l.on,vol:l.vol};l.params.forEach(p=>o[p.id]=p.v);L[l.id]=o});return{master:.8,timer:0,preset:'海辺の夜',season:'秋',time:'夜',space:false,L}};
+const merge=d=>{const s=def();if(!d||typeof d!=='object')return s;if(typeof d.master==='number')s.master=d.master;if(typeof d.timer==='number')s.timer=d.timer;if(typeof d.preset==='string')s.preset=d.preset;if(typeof d.space==='boolean')s.space=d.space;
  LAYERS.forEach(l=>{const x=d.L&&d.L[l.id];if(!x)return;const o=s.L[l.id];if(typeof x.on==='boolean')o.on=x.on;if(typeof x.vol==='number')o.vol=x.vol;
   l.params.forEach(p=>{const v=x[p.id];if(p.opts?p.opts.includes(v):typeof v==='number')o[p.id]=v})});
  if(SEASONS.includes(d.season)&&TIMES.includes(d.time)){s.season=d.season;s.time=d.time}
@@ -807,6 +858,7 @@ const pos=(a,x)=>{if(x<=a[0])return 0;for(let i=1;i<a.length;i++)if(x<=a[i])retu
 const V=NatureDSP.level;
 // 「おまかせ」のとき、いまの季節と時間帯に鳴くもの
 const cast=id=>NatureDSP.LIFE[S.season][S.time][id];
+const birds=()=>{const k=S.L.bird.kind;return k==='おまかせ'?cast('bird'):k==='混合'?NatureDSP.MORNING:[k]}; // いま選ばれている鳥
 const BUGS=['スズムシ','エンマコオロギ','混合','ヒグラシ','アブラゼミ','ミンミンゼミ']; // 音量の補正の表の並び
 // スライダーの値を音源のパラメータに置き換える。p: 音源のパラメータ、g: 平均音量をそろえる補正、db: 強い設定ほど大きく聞こえるように足す量、
 // wet: 残響へ送る量、cut: 距離で高い音を落とす周波数
@@ -815,7 +867,7 @@ const MAP={
  wind:s=>({p:{U:2.5*Math.pow(6,s.speed),level:3*s.speed,place:s.place,gust:2*s.gust,tone:Math.pow(2,2*(s.tone-.5))},g:V('wind',['松林','草原','家の外'].indexOf(s.place),3*s.speed),db:12*(s.speed-.4),wet:.08}),
  rain:s=>{const g=V('rain',['葉っぱ','トタン屋根','窓ガラス','テント'].indexOf(s.surface),pos([.25,.5,.75,1],s.amount)),db=10*(s.amount-.6);
   return{p:{amount:s.amount,drop:s.drop,surface:s.surface,thunder:s.thunder==='あり'?1/(g*Math.pow(10,db/20)):0},g,db,wet:.04}}, // 雷の大きさは雨量によらず一定
- bird:s=>({p:s.kind==='おまかせ'?{kinds:cast('bird'),count:cast('bird').length?s.count:0,far:s.dist}:{kinds:s.kind==='混合'?NatureDSP.MORNING:[s.kind],count:s.count,far:s.dist},g:1.5,db:1-8*s.dist,wet:0,cut:18000*Math.pow(.3,s.dist)}), // 間をあけて鳴くので平均音量ではそろえない。g を上げると音割れ防止で波形がつぶれるので、音量は db で足す。森の響きは音源の中でつける
+ bird:s=>({p:{kinds:birds(),count:birds().length?s.count:0,far:s.dist},g:1.5,db:1-8*s.dist,wet:0,cut:18000*Math.pow(.3,s.dist)}), // 間をあけて鳴くので平均音量ではそろえない。g を上げると音割れ防止で波形がつぶれるので、音量は db で足す。森の響きは音源の中でつける
  bug:s=>{const c=s.kind==='おまかせ'?cast('bug'):null,one=s.kind==='コオロギ'?'エンマコオロギ':s.kind,ks=[...new Set((c||[one]).map(k=>BUGS.includes(k)?BUGS.indexOf(k):2))], // 補正は、鳴く種類の平均（表にない種類は「混合」の値）
    g=ks.length?Math.exp(ks.reduce((a,k)=>a+Math.log(V('insects',k,pos(k>=3?[2,6]:[3,10],s.count))),0)/ks.length):1;
   return{p:{kind:one,cast:c,count:c&&!c.length?0:s.count,tempo:s.tempo},g,db:3*pos([1,6,16],s.count)-3+(ks.some(k=>k>3)?2:0),wet:.12}},
@@ -835,7 +887,7 @@ function engine(id){const g=()=>ctx.createGain(),fit=g(),lm=NatureDSP.limit(ctx)
  fit.connect(lm.in);lm.out.connect(air);air.connect(out);out.connect(master);out.connect(wet);wet.connect(rev);
  return{dsp:DSP.make(id,fit),fit,air,out,wet}}
 function apply(id){if(!ctx)return;const s=S.L[id];if(!E[id]){if(!s.on)return;E[id]=engine(id);E[id].fit.gain.value=MAP[id](s).g} // 音源は、その音を初めてオンにしたときに作る
- const e=E[id],m=MAP[id](s),t=ctx.currentTime,to=(a,v,k=.15)=>a.setTargetAtTime(v,t,k);e.p=m.p;if(e.dsp.set)e.dsp.set(m.p);
+ const e=E[id],m=MAP[id](s),t=ctx.currentTime,to=(a,v,k=.15)=>a.setTargetAtTime(v,t,k);e.p=m.p;e.dsp.space(S.space);if(e.dsp.set)e.dsp.set(m.p);
  to(e.fit.gain,m.g,id==='wave'&&m.g>e.fit.gain.value?4:.15); // 波を小さくしたとき、砕けている途中の大波まで持ち上げないよう、補正はゆっくり上げる
  to(e.wet.gain,m.wet);to(e.air.frequency,m.cut||18000);to(e.out.gain,s.on?s.vol*s.vol*Math.pow(10,m.db/20)*1.8:0,.25)}
 function loop(){
@@ -857,6 +909,7 @@ function build(){
   <div class="top"><h2 id="h-${l.id}">${l.name}</h2><label class="sw"><input type="checkbox" id="${l.id}-on"><span></span><b class="vh">${l.name}をオン</b></label></div>
   ${range(l.id+'-vol','音量')}
   ${l.params.map(p=>p.opts?`<div class="row"><label for="${l.id}-${p.id}">${p.name}</label><select id="${l.id}-${p.id}">${p.opts.map(x=>`<option>${x}</option>`).join('')}</select></div>${p.opts[0]==='おまかせ'?`<p class="who" id="${l.id}-who"></p>`:''}`:range(`${l.id}-${p.id}`,p.name,p)).join('')}
+  <p class="who" id="${l.id}-at"></p>
   <p class="how">${l.how}</p></section>`).join('');
  [['season',SEASONS],['time',TIMES]].forEach(([k,a])=>$(k).innerHTML=a.map(x=>`<button type="button" data-v="${x}">${x}</button>`).join(''));
  $('chips').innerHTML=[...Object.keys(PRESETS),'ランダム'].map(k=>`<button type="button" data-p="${k}">${k}</button>`).join('');
@@ -889,6 +942,8 @@ function paint(){
  sv.dataset.s=S.season;sv.dataset.t=S.time;sv.setAttribute('aria-label',`${S.season}の${S.time}の海辺と森の情景。各要素をクリックすると、その音のオン・オフを切り替えられる`);
  ['season','time'].forEach(k=>[...$(k).children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===S[k]))));
  ['bird','bug'].forEach(id=>{const o=L[id],w=$(id+'-who'),c=[...new Set(cast(id).slice(0,o.count))];w.hidden=o.kind!=='おまかせ';w.textContent=c.length?'鳴くもの: '+c.join('、'):`${S.season}の${S.time==='夕'?'夕方':S.time}に鳴く${id==='bird'?'鳥':'虫'}はいません（音は鳴りません）`});
+ [...$('space').children].forEach(b=>b.setAttribute('aria-pressed',String(!!b.dataset.v===S.space)));
+ LAYERS.forEach(l=>{const w=$(l.id+'-at'),t=S.space?AT[l.id](L[l.id]):'';w.hidden=!t;w.textContent='位置: '+t});
  sv.style.setProperty('--rain',L.rain.on?(.25+.75*L.rain.amount).toFixed(2):'0');
  sv.style.setProperty('--wind',L.wind.on?(.15+.85*L.wind.speed).toFixed(2):'0');
  sv.style.setProperty('--period',String(L.wave.period));sv.style.setProperty('--flow',String(L.brook.flow));
@@ -917,6 +972,7 @@ function bind(){
   paint();changed(id)});
  $('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setPreset(b.dataset.p)});
  ['season','time'].forEach(k=>$(k).addEventListener('click',e=>{const b=e.target.closest('button');if(b)setAt(k,b.dataset.v)}));
+ $('space').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.space=!!b.dataset.v;paint();changed()}); // 聞く環境の設定なので、プリセットを選んでも変えない
  $('master').addEventListener('input',e=>{S.master=parseFloat(e.target.value);$('master-o').textContent=fmt(null,S.master);if(ctx&&playing)master.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.1);save()});
  $('timer').addEventListener('change',e=>{S.timer=+e.target.value;if(playing){endAt=S.timer?Date.now()+S.timer*60000:0;master.gain.setTargetAtTime(S.master*S.master,ctx.currentTime,.3)}status();save()});
  $('play').addEventListener('click',()=>playing?stop():play());
